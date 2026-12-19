@@ -24,7 +24,7 @@ const STRONG: RegExp[] = [
   /to Level of all/i,
   /Spell Damage/i,
   /Damage as Extra/i,
-  /Cast Speed|Attack Speed/i,
+  /Attack Speed/i, // Cast Speed pesa menos (peso normal)
   /Critical (Damage Bonus|Hit Chance)/i,
   /additional Projectiles/i,
   /(increased|more) (Physical |Elemental )?Damage/i,

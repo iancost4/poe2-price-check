@@ -2,7 +2,7 @@ import type { TradeListing } from './trade-client';
 import type { OverlayView } from './types';
 import { fmt } from './format';
 import type { ParsedGear } from './gear';
-import { LEVELS, type BuiltQuery } from './trade-query';
+import { confidenceFor, LEVELS, type BuiltQuery } from './trade-query';
 
 export interface PriceSummary {
   /** Anúncios com preço convertível usados no cálculo. */
@@ -55,8 +55,14 @@ export function tradeView(gear: ParsedGear, s: PriceSummary | null, q: BuiltQuer
   const lvl = `nível ${q.level + 1}/${LEVELS.length} · ${q.levelName} (${q.levelDetail})`;
   const more = q.level < LEVELS.length - 1 ? 'aperte o atalho de novo para relaxar a busca' : 'aperte de novo para voltar ao nível mais exato';
   if (!s) {
-    return { kind: 'error', title, subtitle, rows: [], footer: `Nenhum anúncio — ${lvl}. ${more[0].toUpperCase()}${more.slice(1)}.` };
+    const last = q.level === LEVELS.length - 1;
+    const msg = last
+      ? `Sem estimativa: nem a busca mais ampla (${q.levelName.toLowerCase()}) achou anúncios.`
+      : `Nenhum anúncio — ${lvl}. ${more[0].toUpperCase()}${more.slice(1)}.`;
+    return { kind: 'error', title, subtitle, rows: [], footer: msg };
   }
+  const conf = confidenceFor(q.level, s.count);
+  const confLabel = `${conf[0].toUpperCase()}${conf.slice(1)}${q.level === LEVELS.length - 1 ? ' · estimativa' : ''}`;
   const both = (d: number) => {
     const ex = s.exaltedPerDivine ? ` ≈ ${fmt(d * s.exaltedPerDivine)} ex` : '';
     return `${fmt(d)} div${ex}`;
@@ -69,6 +75,7 @@ export function tradeView(gear: ParsedGear, s: PriceSummary | null, q: BuiltQuer
       { label: 'Mediana', value: both(s.medianDivine), main: true },
       { label: 'Menor', value: both(s.minDivine) },
       { label: 'Maior', value: both(s.maxDivine) },
+      { label: 'Confiança', value: confLabel },
     ],
     footer: `trade · ${lvl} · ${s.count} de ${s.total} anúncios · ${more}`,
   };
