@@ -4,7 +4,10 @@ import { join } from 'node:path';
 import { captureItemText } from '../core/capture';
 import { buildView } from '../core/format';
 import { NinjaPrices, type DiskStore } from '../core/ninja';
+import { parseGear } from '../core/gear';
 import { parseItem } from '../core/parser';
+import { RateLimiter, TradeClient, type Http } from '../core/trade-client';
+import { GearPricer } from '../core/trade-lookup';
 import type { OverlayView } from '../core/types';
 import { loadConfig } from './config';
 import { sendCtrlC } from './keyboard';
@@ -112,6 +115,46 @@ app.whenReady().then(() => {
     },
   });
 
+  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+  const http: Http = async (req) => {
+    const res = await fetch(req.url, {
+      method: req.method,
+      body: req.body,
+      headers: { 'User-Agent': `poe2-price-check/${app.getVersion()}`, Accept: 'application/json', ...req.headers },
+      signal: AbortSignal.timeout(15_000),
+    });
+    const headers: Record<string, string> = {};
+    res.headers.forEach((v, k) => (headers[k.toLowerCase()] = v));
+    let json: unknown = null;
+    try {
+      json = await res.json();
+    } catch {
+      /* corpo vazio/inválido */
+    }
+    return { status: res.status, headers, json };
+  };
+  const statsFile = join(userData, 'cache', 'trade-stats.json');
+  const gearPricer = new GearPricer(
+    new TradeClient({ http, league: config.league, limiter: new RateLimiter(sleep) }),
+    prices,
+    {
+      read: () => {
+        try {
+          return JSON.parse(readFileSync(statsFile, 'utf8'));
+        } catch {
+          return null;
+        }
+      },
+      write: (v) => {
+        try {
+          writeFileSync(statsFile, JSON.stringify(v));
+        } catch {
+          /* opcional */
+        }
+      },
+    },
+  );
+
   overlay = createOverlay();
 
   // Uma pressão do atalho = uma cópia (Ctrl+C) = uma consulta. Repetições enquanto ocupado são ignoradas.
@@ -129,6 +172,15 @@ app.whenReady().then(() => {
         return;
       }
       const parsed = parseItem(text);
+      if (!parsed.ok && config.tradeEnabled && (parsed.reason === 'rare' || parsed.reason === 'unsupported')) {
+        // v2: raros/mágicos/normais -> busca no trade oficial (1 busca por pressão de tecla).
+        const gear = parseGear(text);
+        if (gear.ok) {
+          showView(errorView(gear.gear.name, 'Consultando o trade oficial…'), 15);
+          showView(await gearPricer.price(gear.gear), config.overlaySeconds);
+          return;
+        }
+      }
       if (!parsed.ok) {
         showView(errorView('Item não suportado', parsed.message), 4);
         return;

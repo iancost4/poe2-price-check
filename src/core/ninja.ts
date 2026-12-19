@@ -213,6 +213,23 @@ export class NinjaPrices {
     return { networkFailed };
   }
 
+  /** Conversão de moedas do trade para Divine usando os preços da poe.ninja (null se indisponível). */
+  async currencyConverter(): Promise<{
+    toDivine: (amount: number, name: string) => number | undefined;
+    exaltedPerDivine?: number;
+  } | null> {
+    const slot = await this.dataset('Currency');
+    if (!slot) return null;
+    const unit = (name: string) => slot.byName.get(norm(name))?.[0]?.divine;
+    return {
+      toDivine: (amount, name) => {
+        const u = unit(name);
+        return u === undefined ? undefined : amount * u;
+      },
+      exaltedPerDivine: slot.byName.get('divine orb')?.[0]?.exalted,
+    };
+  }
+
   async lookup(item: ParsedItem): Promise<LookupResult> {
     let types: DatasetType[];
     let pick: (c: PriceEntry[]) => PriceEntry | undefined = (c) => c[0];

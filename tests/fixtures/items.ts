@@ -105,3 +105,52 @@ Item Level: 12
 `;
 
 export const windowsCrlf = exaltedOrb.replace(/\n/g, '\r\n');
+
+export const rareRing = `Item Class: Rings
+Rarity: Rare
+Doom Loop
+Sapphire Ring
+--------
+Requires: Level 20
+--------
+Item Level: 68
+--------
++15% to Cold Resistance (implicit)
+--------
++73 to maximum Life
++31% to Cold Resistance
++22% to Fire Resistance
+Adds 5 to 9 Physical Damage to Attacks
+5% increased Mystery Modifier
+`;
+
+export const magicRingNoBase = `Item Class: Rings
+Rarity: Magic
+Sturdy Sapphire Ring of the Whale
+--------
+Item Level: 12
+--------
++40 to maximum Life
+`;
+
+// Formato do Waystone ESCRITO DE MEMÓRIA (sem Item Level; tier em "Waystone Tier"). Conferir com um item real.
+export const waystoneRare = `Item Class: Waystones
+Rarity: Rare
+Desolate Passage
+Waystone (Tier 15)
+--------
+Waystone Tier: 15
+Revives Available: 2
+--------
+Monsters have +50% increased Pack Size
++40 to maximum Life
+--------
+Can be used in the Realmgate to unlock a new Map Area.
+`;
+
+export const waystoneNormal = `Item Class: Waystones
+Rarity: Normal
+Waystone (Tier 3)
+--------
+Waystone Tier: 3
+`;

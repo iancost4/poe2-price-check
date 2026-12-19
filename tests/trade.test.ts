@@ -1,0 +1,188 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
+import { parseGear } from '../src/core/gear';
+import { NinjaPrices } from '../src/core/ninja';
+import { RateLimiter, TradeClient, TradeRateLimitError, parseRules, parseStates, type Http } from '../src/core/trade-client';
+import { GearPricer } from '../src/core/trade-lookup';
+import { median, summarize } from '../src/core/trade-price';
+import { buildTradeQuery } from '../src/core/trade-query';
+import { StatCatalog, normalizeModText } from '../src/core/trade-stats';
+import * as f from './fixtures/items';
+
+const jf = (n: string) => JSON.parse(readFileSync(`tests/fixtures/trade/${n}.json`, 'utf8'));
+const gear = (t: string) => {
+  const r = parseGear(t);
+  if (!r.ok) throw new Error('parse');
+  return r.gear;
+};
+
+describe('parseGear', () => {
+  it('lê raro com mods por seção e tipo-base', () => {
+    const g = gear(f.rareRing);
+    expect(g).toMatchObject({ rarity: 'Rare', name: 'Doom Loop', baseType: 'Sapphire Ring', itemLevel: 68 });
+    expect(g.mods[0]).toMatchObject({ section: 'implicit', text: '+15% to Cold Resistance' });
+    const explicit = g.mods.filter((m) => m.section === 'explicit');
+    expect(explicit.map((m) => m.values)).toEqual([[73], [31], [22], [5, 9], [5]]);
+  });
+  it('lê mágico (sem tipo-base) e recusa o que não é equipamento', () => {
+    expect(gear(f.magicRingNoBase)).toMatchObject({ rarity: 'Magic', baseType: undefined });
+    expect(parseGear(f.exaltedOrb).ok).toBe(false);
+    expect(parseGear(f.uniqueIdentified).ok).toBe(false);
+  });
+});
+
+describe('StatCatalog / buildTradeQuery', () => {
+  const catalog = StatCatalog.fromResponse(jf('stats'));
+  it('normaliza números e faixas para #', () => {
+    expect(normalizeModText('+73 to maximum Life')).toBe('+# to maximum life');
+    expect(normalizeModText('Adds (3-5) to 9 Fire Damage')).toBe('adds # to # fire damage');
+  });
+  it('usa o stat do tipo certo (implicit vs explicit)', () => {
+    expect(catalog.match({ text: '+40 to maximum Life', section: 'implicit', values: [40] })?.id).toBe('implicit.stat_3299347043');
+    expect(catalog.match({ text: '+40 to maximum Life', section: 'explicit', values: [40] })?.id).toBe('explicit.stat_3299347043');
+  });
+  it('monta a busca: tipo-base, grupo count, mínimo de 90% e mods ignorados', () => {
+    const r = buildTradeQuery(gear(f.rareRing), catalog);
+    if (!r.ok) throw new Error(r.message);
+    const q = (r.query.body as any).query;
+    expect(q.type).toBe('Sapphire Ring');
+    expect(q.status.option).toBe('online');
+    const group = q.stats[0];
+    expect(group.type).toBe('count');
+    expect(group.filters).toHaveLength(4); // 5 explícitos, 1 sem correspondência
+    expect(group.value.min).toBe(3); // ceil(4 * 0.6)
+    expect(group.filters[0]).toMatchObject({ id: 'explicit.stat_3299347043', value: { min: 65 } }); // floor(73*0.9)
+    expect(group.filters[3].value).toBeUndefined(); // "Adds # to #": só presença
+    expect(r.query.skipped).toEqual(['5% increased Mystery Modifier']);
+    expect((r.query.body as any).sort).toEqual({ price: 'asc' });
+  });
+  it('mágico sem tipo-base busca por categoria; classe desconhecida falha com mensagem', () => {
+    const r = buildTradeQuery(gear(f.magicRingNoBase), catalog);
+    if (!r.ok) throw new Error(r.message);
+    expect((r.query.body as any).query.filters.type_filters.filters.category.option).toBe('accessory.ring');
+    const unknown = { ...gear(f.magicRingNoBase), itemClass: 'Coisas' };
+    expect(buildTradeQuery(unknown, catalog)).toMatchObject({ ok: false });
+  });
+  it('falha se nenhum mod for reconhecido', () => {
+    const g = { ...gear(f.rareRing), mods: [{ text: 'xyz', section: 'explicit' as const, values: [] }] };
+    expect(buildTradeQuery(g, catalog)).toMatchObject({ ok: false });
+  });
+});
+
+describe('RateLimiter', () => {
+  it('parseia cabeçalhos X-Rate-Limit', () => {
+    expect(parseRules('8:10:60,15:60:120')).toEqual([{ max: 8, periodSec: 10, penaltySec: 60 }, { max: 15, periodSec: 60, penaltySec: 120 }]);
+    expect(parseStates('1:10:0')).toEqual([{ current: 1, periodSec: 10, restrictedSec: 0 }]);
+  });
+  it('espaça requisições e pausa quando a janela está quase cheia', async () => {
+    let t = 0;
+    const sleeps: number[] = [];
+    const lim = new RateLimiter(async (ms) => { sleeps.push(ms); t += ms; }, () => t, 1000);
+    await lim.run(async () => 1);
+    await lim.run(async () => 2);
+    expect(sleeps).toEqual([1000]);
+    lim.update({ 'x-rate-limit-ip': '8:10:60', 'x-rate-limit-ip-state': '7:10:0' }, 200);
+    await lim.run(async () => 3);
+    expect(sleeps[1]).toBeGreaterThanOrEqual(10_000);
+  });
+  it('respeita Retry-After do 429', async () => {
+    let t = 0;
+    const sleeps: number[] = [];
+    const lim = new RateLimiter(async (ms) => { sleeps.push(ms); t += ms; }, () => t, 0);
+    lim.update({ 'retry-after': '30' }, 429);
+    await lim.run(async () => 1);
+    expect(sleeps).toEqual([30_000]);
+  });
+});
+
+function fakeHttp(): { http: Http; calls: { method: string; url: string }[] } {
+  const calls: { method: string; url: string }[] = [];
+  const http: Http = async (req) => {
+    calls.push({ method: req.method, url: req.url });
+    if (req.url.endsWith('/data/stats')) return { status: 200, headers: {}, json: jf('stats') };
+    if (req.url.includes('/search/')) return { status: 200, headers: {}, json: jf('search') };
+    return { status: 200, headers: {}, json: jf('fetch') };
+  };
+  return { http, calls };
+}
+
+describe('TradeClient', () => {
+  const mk = (http: Http) => new TradeClient({ http, league: 'Conquerors of Wraeclast', limiter: new RateLimiter(async () => {}, Date.now, 0) });
+  it('faz 1 busca (POST) + 1 fetch (GET) e cacheia buscas idênticas', async () => {
+    const { http, calls } = fakeHttp();
+    const c = mk(http);
+    const r = await c.search({ query: { a: 1 } });
+    expect(calls.map((x) => x.method)).toEqual(['POST', 'GET']);
+    expect(calls[0].url).toBe('https://www.pathofexile.com/api/trade2/search/poe2/Conquerors%20of%20Wraeclast');
+    expect(calls[1].url).toBe('https://www.pathofexile.com/api/trade2/fetch/h1,h2,h3,h4,h5?query=abc123');
+    expect(r.total).toBe(57);
+    expect(r.listings).toHaveLength(5);
+    await c.search({ query: { a: 1 } });
+    expect(calls).toHaveLength(2);
+  });
+  it('lança TradeRateLimitError em 429', async () => {
+    const c = mk(async () => ({ status: 429, headers: { 'retry-after': '12' }, json: null }));
+    await expect(c.search({})).rejects.toBeInstanceOf(TradeRateLimitError);
+  });
+});
+
+describe('summarize', () => {
+  it('converte para Divine, ignora moedas desconhecidas e calcula mín/mediana/máx', () => {
+    const rate: Record<string, number> = { exalted: 0.01, divine: 1 };
+    const listings = jf('fetch').result.map((r: any) => r.listing.price).map((price: any) => ({ price }));
+    const s = summarize(listings, 57, (a, c) => (rate[c] === undefined ? undefined : a * rate[c]), 100)!;
+    expect(s.count).toBe(3);
+    expect(s.minDivine).toBeCloseTo(0.02);
+    expect(s.medianDivine).toBeCloseTo(0.05);
+    expect(s.maxDivine).toBe(1);
+    expect(median([1, 2, 3, 4])).toBe(2.5);
+    expect(summarize([], 0, () => 1)).toBeNull();
+  });
+});
+
+describe('GearPricer', () => {
+  const ninjaFetch = async (url: string) =>
+    JSON.parse(readFileSync(`tests/fixtures/ninja/exchange-${new URL(url).searchParams.get('type')}.json`, 'utf8'));
+  it('fluxo completo: catálogo -> busca -> preço, com o catálogo em cache', async () => {
+    const { http, calls } = fakeHttp();
+    const trade = new TradeClient({ http, league: 'L', limiter: new RateLimiter(async () => {}, Date.now, 0) });
+    const ninja = new NinjaPrices({ league: 'L', ttlMs: 1e6, fetchJson: ninjaFetch });
+    const store = { v: null as any, read() { return this.v; }, write(x: any) { this.v = x; } };
+    const pricer = new GearPricer(trade, ninja, store);
+    const view = await pricer.price(gear(f.rareRing));
+    expect(view.kind).toBe('price');
+    expect(view.rows.map((r) => r.label)).toEqual(['Mediana', 'Menor', 'Maior']);
+    expect(view.footer).toContain('4 mods usados');
+    expect(calls.filter((c) => c.url.endsWith('/data/stats'))).toHaveLength(1);
+    await new GearPricer(trade, ninja, store).price(gear(f.rareRing));
+    expect(calls.filter((c) => c.url.endsWith('/data/stats'))).toHaveLength(1);
+  });
+  it('devolve view de erro (sem lançar) quando o trade falha', async () => {
+    const trade = new TradeClient({ http: vi.fn(async () => ({ status: 500, headers: {}, json: null })), league: 'L', limiter: new RateLimiter(async () => {}, Date.now, 0) });
+    const pricer = new GearPricer(trade, new NinjaPrices({ league: 'L', ttlMs: 1, fetchJson: ninjaFetch }));
+    expect((await pricer.price(gear(f.rareRing))).kind).toBe('error');
+  });
+});
+
+describe('Waystones', () => {
+  const catalog = StatCatalog.fromResponse(jf('stats'));
+  it('lê o tier e considera as seções sem Item Level', () => {
+    const g = gear(f.waystoneRare);
+    expect(g).toMatchObject({ itemClass: 'Waystones', tier: 15 });
+    expect(g.mods.some((m) => m.text === '+40 to maximum Life')).toBe(true);
+  });
+  it('busca por categoria de waystone + tier, sem usar o tipo-base com tier', () => {
+    const r = buildTradeQuery(gear(f.waystoneRare), catalog);
+    if (!r.ok) throw new Error(r.message);
+    const q = (r.query.body as any).query;
+    expect(q.type).toBeUndefined();
+    expect(q.filters.type_filters.filters.category.option).toBe('map.waystone');
+    expect(q.filters.map_filters.filters.map_tier).toEqual({ min: 15, max: 15 });
+    expect(q.stats[0].filters).toHaveLength(1);
+  });
+  it('waystone normal (sem mods) busca só por tier', () => {
+    const r = buildTradeQuery(gear(f.waystoneNormal), catalog);
+    if (!r.ok) throw new Error(r.message);
+    expect((r.query.body as any).query.stats).toEqual([]);
+  });
+});
