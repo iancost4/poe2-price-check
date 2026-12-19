@@ -96,15 +96,20 @@ export function tradeView(gear: ParsedGear, a: Assessment | null, q: BuiltQuery,
   const ads = a.scored
     ? `${a.similar} parecido${a.similar === 1 ? '' : 's'} de ${a.count} anúncios`
     : `${s.count} de ${s.total} anúncios`;
+  const provisional = a.confidence === 'baixa' || Boolean(refining);
   const parts = [`trade · ${q.label} (${q.levelDetail})`, ads];
   if (tried > 1) parts.push(`${tried} buscas`);
   return {
     kind: 'price',
     title,
     subtitle: refining ? `${subtitle} · ⟳` : subtitle,
+    // Os anúncios vêm ordenados do mais barato (só os 10 primeiros): é sempre um piso, não o preço "justo".
+    // Com confiança baixa ou ainda refinando, o número de destaque é "a partir de" (menor), não a mediana.
     rows: [
-      { label: 'Mediana', value: both(s.medianDivine), main: true },
-      { label: 'Menor', value: both(s.minDivine) },
+      provisional
+        ? { label: 'A partir de', value: both(s.minDivine), main: true }
+        : { label: 'Mediana dos mais baratos', value: both(s.medianDivine), main: true },
+      ...(provisional ? [{ label: 'Mediana', value: both(s.medianDivine) }] : [{ label: 'Menor', value: both(s.minDivine) }]),
       { label: 'Maior', value: both(s.maxDivine) },
       { label: 'Confiança', value: confLabel },
     ],
