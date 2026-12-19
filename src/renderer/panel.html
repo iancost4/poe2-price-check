@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'" />
+    <link rel="stylesheet" href="panel.css" />
+  </head>
+  <body>
+    <div id="panel">
+      <header>
+        <div><div id="title" class="title"></div><div id="subtitle" class="subtitle"></div></div>
+        <button id="close" title="Fechar (Esc)">✕</button>
+      </header>
+      <section id="mods"></section>
+      <section class="controls">
+        <button id="exact">Busca exata</button>
+        <button id="broad">Ampla (−10%)</button>
+        <label><input type="checkbox" id="instant" /> Compra instantânea</label>
+      </section>
+      <section id="estimate" class="estimate"></section>
+      <div id="count" class="count"></div>
+      <div id="message" class="message"></div>
+      <table id="listings"><thead><tr><th>Preço</th><th>Conta</th><th>Anunciado</th></tr></thead><tbody></tbody></table>
+    </div>
+    <script src="panel.js"></script>
+  </body>
+</html>

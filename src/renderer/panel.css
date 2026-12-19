@@ -1,0 +1,21 @@
+html, body { margin: 0; background: transparent; font-family: "Segoe UI", sans-serif; color: #e8dcc0; font-size: 13px; }
+#panel { margin: 6px; padding: 10px 12px; background: rgba(18, 14, 10, 0.96); border: 1px solid #6b5a3a; border-radius: 6px; max-height: calc(100vh - 12px); overflow-y: auto; }
+header { display: flex; justify-content: space-between; gap: 8px; }
+.title { font-size: 15px; font-weight: 600; color: #f1d58a; }
+.subtitle { font-size: 11px; color: #9c8f78; margin-bottom: 6px; }
+button { background: #2a2216; color: #e8dcc0; border: 1px solid #6b5a3a; border-radius: 4px; padding: 3px 8px; cursor: pointer; }
+button.active { background: #6b5a3a; color: #fff; }
+.mod { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
+.mod.off .text { color: #7d7360; text-decoration: line-through; }
+.mod .text { flex: 1; }
+.mod input[type=number] { width: 58px; background: #1a150e; color: #e8dcc0; border: 1px solid #6b5a3a; border-radius: 3px; padding: 1px 3px; }
+.controls { display: flex; gap: 6px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+.estimate { font-size: 14px; margin-bottom: 4px; }
+.estimate b { color: #fff; font-size: 16px; }
+.estimate .rel { color: #9c8f78; font-size: 11px; }
+.count, .message { font-size: 11px; color: #9c8f78; }
+.message { color: #e08a7a; }
+table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+th { text-align: left; color: #9c8f78; font-weight: 400; font-size: 11px; }
+td { padding: 2px 4px 2px 0; }
+td:first-child { font-weight: 600; white-space: nowrap; }

@@ -77,6 +77,20 @@ são refeitas por `tradeCacheMinutes` (padrão 10 min), mesmo depois de reinicia
 item é instantâneo e não gasta limite. O catálogo de stats do trade fica em cache por 24 h.
 Para desligar a v2, use `"tradeEnabled": false` no `config.json`.
 
+## v2: painel de raros e mágicos (estilo Awakened PoE Trade / Exiled Exchange 2)
+
+Ao usar o atalho num raro/mágico, abre um **painel** (janela que recebe o foco; `Esc` ou ✕ fecha) com:
+
+- cada mod do item reconhecido pelo trade, com caixa para **ligar/desligar** e campo de **mínimo editável**;
+- **Busca exata** (mínimo = valor do item) ou **Ampla (−10%)**; trocar de modo refaz os mínimos;
+- **Compra instantânea** (filtro "securable" do trade);
+- estimativa (mediana e faixa) e a **lista dos anúncios reais**: preço, conta e há quanto tempo foi anunciado.
+
+Uma busca por mudança que você faz. O app **não afrouxa a busca sozinho** nem supõe preço: sem anúncios, ele avisa e você decide qual mod desligar. A "confiança" mostrada vem só da quantidade de anúncios (<3 baixa, <10 média, ≥10 alta) e os anúncios vêm do mais barato (só os 10 primeiros), então a mediana é um piso.
+Únicos e moedas continuam pela poe.ninja. O fluxo antigo de busca larga + refinamento ficou no código, mas não é mais usado.
+
+> Não verificado contra o trade real (403 no ambiente de desenvolvimento): confira ids de stats, o filtro de compra instantânea e o campo `listing.indexed`.
+
 ## Instalação no Windows
 
 Requisitos: [Node.js](https://nodejs.org/) 20 ou mais novo (LTS) e Git.

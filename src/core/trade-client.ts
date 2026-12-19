@@ -89,6 +89,8 @@ export class RateLimiter {
 export interface TradeListing {
   price?: { amount: number; currency: string };
   account?: string;
+  /** Quando foi anunciado (ISO), do campo listing.indexed do trade. */
+  listed?: string;
   /** Linhas de mod do item anunciado (explícitos, fractured, desecrated); undefined se o trade não as enviou. */
   mods?: string[];
 }
@@ -196,6 +198,7 @@ export class TradeClient {
         .map((r) => ({
           price: { amount: r.listing.price.amount, currency: r.listing.price.currency },
           account: r.listing.account?.name,
+          listed: typeof r.listing.indexed === 'string' ? r.listing.indexed : undefined,
           mods: modLines(r.item),
         }));
     }

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, globalShortcut, Menu, nativeImage, screen, shell, Tray } from 'electron';
+import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, screen, shell, Tray } from 'electron';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { captureItemText } from '../core/capture';
@@ -8,6 +8,7 @@ import { parseGear } from '../core/gear';
 import { parseItem } from '../core/parser';
 import { RateLimiter, TradeClient, type Http, type SearchStore } from '../core/trade-client';
 import { GearPricer } from '../core/trade-lookup';
+import type { PanelSession } from '../core/trade-panel';
 import type { OverlayView } from '../core/types';
 import { loadConfig } from './config';
 import { sendCtrlC } from './keyboard';
@@ -23,8 +24,46 @@ let tray: Tray | null = null;
 let hideTimer: NodeJS.Timeout | undefined;
 let busy = false;
 let lastRawText = '';
-// Refinamento em segundo plano do preço de raros/mágicos; um novo atalho cancela o anterior.
-let refineToken = { cancelled: false };
+// Painel interativo de raros/mágicos (v2): janela focável, uma sessão por item.
+let panelWin: BrowserWindow | null = null;
+let session: PanelSession | null = null;
+const PANEL_W = 480;
+const PANEL_H = 620;
+
+function closePanel(): void {
+  session = null;
+  panelWin?.close();
+  panelWin = null;
+}
+
+function openPanelWindow(): BrowserWindow {
+  closePanel();
+  const cursor = screen.getCursorScreenPoint();
+  const area = screen.getDisplayNearestPoint(cursor).workArea;
+  const win = new BrowserWindow({
+    width: PANEL_W,
+    height: PANEL_H,
+    x: Math.min(Math.max(cursor.x + 20, area.x), area.x + area.width - PANEL_W),
+    y: Math.min(Math.max(cursor.y - 40, area.y), area.y + area.height - PANEL_H),
+    frame: false,
+    transparent: true,
+    resizable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    hasShadow: false,
+    webPreferences: { preload: join(__dirname, 'panel-preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.on('closed', () => {
+    if (panelWin === win) {
+      panelWin = null;
+      session = null;
+    }
+  });
+  void win.loadFile(join(__dirname, '..', 'renderer', 'panel.html'));
+  panelWin = win;
+  return win;
+}
 
 function diskStore(dir: string): DiskStore {
   mkdirSync(dir, { recursive: true });
@@ -195,11 +234,25 @@ app.whenReady().then(() => {
 
   overlay = createOverlay();
 
+  ipcMain.handle('panel:ready', () => session?.snapshot() ?? null);
+  ipcMain.on('panel:action', (e, a: any) => {
+    if (e.sender !== panelWin?.webContents) return;
+    if (a?.type === 'close') return closePanel();
+    if (!session) return;
+    if (a?.type === 'mode' && (a.mode === 'exact' || a.mode === 'broad')) void session.setMode(a.mode);
+    else if (a?.type === 'instant') void session.setInstant(Boolean(a.on));
+    else if (a?.type === 'mod' && Number.isInteger(a.index)) {
+      void session.setMod(a.index, {
+        enabled: typeof a.enabled === 'boolean' ? a.enabled : undefined,
+        min: a.min === null ? null : typeof a.min === 'number' ? a.min : undefined,
+      });
+    }
+  });
+
   // Uma pressão do atalho = uma cópia (Ctrl+C) = uma consulta. Repetições enquanto ocupado são ignoradas.
   const onHotkey = async () => {
     if (busy) return;
     busy = true;
-    refineToken.cancelled = true;
     try {
       const text = await captureItemText({
         clipboard,
@@ -213,29 +266,18 @@ app.whenReady().then(() => {
       lastRawText = text;
       const parsed = parseItem(text);
       if (!parsed.ok && config.tradeEnabled && (parsed.reason === 'rare' || parsed.reason === 'unsupported')) {
-        // v2: raros/mágicos/normais -> busca no trade oficial (1 busca por pressão de tecla).
+        // v2: raros/mágicos/normais -> painel interativo com UMA busca no trade por mudança do jogador.
         const gear = parseGear(text);
         if (gear.ok) {
-          // Mostra o primeiro preço assim que chegar e deixa o refinamento correr em segundo plano.
-          const token = { cancelled: false };
-          refineToken = token;
-          let release!: () => void;
-          const firstShown = new Promise<void>((r) => (release = r));
-          void gearPricer
-            .price(gear.gear, {
-              token,
-              onUpdate: (v) => {
-                if (token.cancelled) return;
-                showView(v, 30);
-                if (v.kind !== 'info') release(); // já há resposta (preço ou erro): libera o atalho
-              },
-            })
-            .then((final) => {
-              if (!token.cancelled) showView(final, config.overlaySeconds);
-            })
-            .catch((err) => showView(errorView('Erro', String(err instanceof Error ? err.message : err)), 5))
-            .finally(release);
-          await firstShown;
+          showView({ kind: 'info', title: gear.gear.name, subtitle: '', rows: [], footer: 'Abrindo o painel do trade…' }, 10);
+          const win = openPanelWindow();
+          const s = await gearPricer.openPanel(gear.gear, (st) => {
+            if (panelWin === win && !win.isDestroyed()) win.webContents.send('panel:state', st);
+          });
+          if (panelWin !== win) return; // o jogador já fechou/reabriu o painel
+          session = s;
+          hideOverlay();
+          void s.search();
           return;
         }
       }

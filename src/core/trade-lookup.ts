@@ -5,6 +5,7 @@ import { assess, isBetter, scoringMods, type Assessment } from './trade-similari
 import { progressView, summarize, tradeView, TRADE_CURRENCY_NAMES } from './trade-price';
 import { TradeRateLimitError, type TradeClient } from './trade-client';
 import { StatCatalog } from './trade-stats';
+import { PanelSession, type PanelState } from './trade-panel';
 import type { OverlayView } from './types';
 
 export interface GearDebug {
@@ -48,7 +49,7 @@ export class GearPricer {
     private readonly onDebug?: (info: GearDebug) => void,
   ) {}
 
-  private async loadCatalog(): Promise<StatCatalog> {
+  async loadCatalog(): Promise<StatCatalog> {
     if (this.catalog && this.now() - this.catalogAt < CATALOG_TTL_MS) return this.catalog;
     const disk = this.store?.read();
     if (disk && this.now() - disk.fetchedAt < CATALOG_TTL_MS) {
@@ -167,4 +168,16 @@ export class GearPricer {
   }
 
   private limitNote = '';
+
+  /** Painel interativo (estilo Awakened/Exiled Exchange): a sessão ainda não buscou; chame `search()`. */
+  async openPanel(gear: ParsedGear, onState: (s: PanelState) => void): Promise<PanelSession> {
+    const catalog = await this.loadCatalog();
+    const conv = await this.ninja.currencyConverter();
+    const toDivine = (amount: number, id: string) => {
+      const name = TRADE_CURRENCY_NAMES[id];
+      return name && conv ? conv.toDivine(amount, name) : undefined;
+    };
+    this.onDebug?.({ gear, catalogSize: catalog.size, used: [], skipped: [] });
+    return new PanelSession({ gear, catalog, trade: this.trade, toDivine, exaltedPerDivine: conv?.exaltedPerDivine, onState });
+  }
 }

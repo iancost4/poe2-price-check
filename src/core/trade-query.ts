@@ -74,6 +74,26 @@ export interface BuiltQuery {
 
 export type BuildResult = { ok: true; query: BuiltQuery } | { ok: false; message: string };
 
+/** Parte fixa da busca: tipo-base (ou categoria; Waystone: categoria + tier) e filtro de corrompido. */
+export function baseSearch(gear: ParsedGear): { ok: true; query: Record<string, any>; waystone: boolean } | { ok: false; message: string } {
+  const waystone = /^waystones?$/i.test(gear.itemClass);
+  const query: Record<string, any> = {
+    filters: { misc_filters: { filters: { corrupted: { option: String(gear.corrupted) } } } },
+  };
+  if (waystone) {
+    // O tipo-base de Waystone inclui o tier ("Waystone (Tier 15)"), então busca por categoria + tier.
+    query.filters.type_filters = { filters: { category: { option: 'map.waystone' } } };
+    if (gear.tier) query.filters.map_filters = { filters: { map_tier: { min: gear.tier, max: gear.tier } } };
+  } else if (gear.baseType) {
+    query.type = gear.baseType;
+  } else {
+    const category = CATEGORY_BY_CLASS[gear.itemClass.toLowerCase()];
+    if (!category) return { ok: false, message: `Classe "${gear.itemClass}" ainda não é suportada.` };
+    query.filters.type_filters = { filters: { category: { option: category } } };
+  }
+  return { ok: true, query, waystone };
+}
+
 /** Escolhe quais mods entram no nível, do mais importante ao menos. */
 function pick<T extends { text: string; tier?: number }>(mods: T[], lvl: RelaxLevel): T[] {
   const ranked = byImportance(mods).filter((m) => modWeight(m) > 0); // fracos nunca entram
@@ -115,7 +135,9 @@ export function buildTradeQuery(gear: ParsedGear, catalog: StatCatalog, level: n
     used.push(mod.text);
   }
 
-  const waystone = /^waystones?$/i.test(gear.itemClass);
+  const base = baseSearch(gear);
+  if (!base.ok) return base;
+  const waystone = base.waystone;
   // Waystones valem sobretudo pelo tier: a busca por tier funciona mesmo sem mods reconhecidos.
   if (!filters.length && lvl.pool !== 'none' && !(waystone && gear.tier)) {
     return { ok: false, message: 'Nenhum mod do item foi reconhecido no trade.' };
@@ -125,20 +147,8 @@ export function buildTradeQuery(gear: ParsedGear, catalog: StatCatalog, level: n
   const query: Record<string, any> = {
     status: { option: 'online' },
     stats: filters.length ? [{ type: 'count', filters, value: { min: countMin } }] : [],
-    filters: { misc_filters: { filters: { corrupted: { option: String(gear.corrupted) } } } },
+    ...base.query,
   };
-
-  if (waystone) {
-    // O tipo-base de Waystone inclui o tier ("Waystone (Tier 15)"), então busca por categoria + tier.
-    query.filters.type_filters = { filters: { category: { option: 'map.waystone' } } };
-    if (gear.tier) query.filters.map_filters = { filters: { map_tier: { min: gear.tier, max: gear.tier } } };
-  } else if (gear.baseType) {
-    query.type = gear.baseType;
-  } else {
-    const category = CATEGORY_BY_CLASS[gear.itemClass.toLowerCase()];
-    if (!category) return { ok: false, message: `Classe "${gear.itemClass}" ainda não é suportada.` };
-    query.filters.type_filters = { filters: { category: { option: category } } };
-  }
   return {
     ok: true,
     query: {
