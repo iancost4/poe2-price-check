@@ -1,6 +1,6 @@
 export interface ClipboardLike {
-  readText(): string;
-  writeText(text: string): void;
+  readText(): string | Promise<string>;
+  writeText(text: string): void | Promise<void>;
 }
 
 export interface CaptureDeps {
@@ -25,20 +25,20 @@ export async function captureItemText(deps: CaptureDeps): Promise<string | null>
   const timeout = deps.timeoutMs ?? 700;
   const poll = deps.pollMs ?? 25;
 
-  const previous = clipboard.readText();
+  const previous = await clipboard.readText();
   const sentinel = `${SENTINEL_PREFIX}${Date.now()}`;
-  clipboard.writeText(sentinel);
+  await clipboard.writeText(sentinel);
   try {
     await sendCopy();
     let waited = 0;
     while (waited < timeout) {
       await sleep(poll);
       waited += poll;
-      const current = clipboard.readText();
+      const current = await clipboard.readText();
       if (current !== sentinel) return current;
     }
     return null;
   } finally {
-    clipboard.writeText(previous);
+    await clipboard.writeText(previous);
   }
 }

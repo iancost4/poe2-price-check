@@ -51,6 +51,8 @@ export interface PriceQuote {
   chaos?: number;
   /** Volume negociado (quando a poe.ninja informar), útil como indicador de liquidez. */
   volume?: number;
+  /** Anúncios ativos (só para únicos). */
+  listings?: number;
   /** Momento (ms) em que os dados foram baixados da poe.ninja. */
   fetchedAt: number;
   /** true se os dados vieram do cache vencido porque a rede falhou. */

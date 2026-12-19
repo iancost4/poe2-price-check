@@ -1,0 +1,131 @@
+{
+ "core": {
+  "items": [
+   {
+    "id": "divine",
+    "name": "Divine Orb",
+    "image": "https://assets.poe.ninja/poe2/items/stackablecurrency/currencymodvalues.webp",
+    "category": "Currency",
+    "detailsId": "divine-orb"
+   },
+   {
+    "id": "exalted",
+    "name": "Exalted Orb",
+    "image": "https://assets.poe.ninja/poe2/items/stackablecurrency/currencyaddmodtorare.webp",
+    "category": "Currency",
+    "detailsId": "exalted-orb"
+   },
+   {
+    "id": "chaos",
+    "name": "Chaos Orb",
+    "image": "https://assets.poe.ninja/poe2/items/stackablecurrency/currencyrerollrare.webp",
+    "category": "Currency",
+    "detailsId": "chaos-orb"
+   }
+  ],
+  "rates": {
+   "exalted": 270.2,
+   "chaos": 19.66
+  },
+  "primary": "divine",
+  "secondary": "chaos"
+ },
+ "lines": [
+  {
+   "id": 232,
+   "itemId": "Temporalis Silk Robe",
+   "detailsId": "temporalis-silk-robe",
+   "name": "Temporalis",
+   "baseType": "Silk Robe",
+   "levelRequired": 64,
+   "category": "Body Armour",
+   "primaryValue": 1440,
+   "listingCount": 14,
+   "corrupted": false,
+   "sparkLine": {
+    "totalChange": 220,
+    "data": [
+     0,
+     98.22,
+     55.42,
+     99.93,
+     110.9,
+     188.9,
+     220
+    ]
+   }
+  },
+  {
+   "id": 728,
+   "itemId": "Temporalis Runemastered Silk Robe",
+   "detailsId": "temporalis-runemastered-silk-robe",
+   "name": "Temporalis",
+   "baseType": "Runemastered Silk Robe",
+   "levelRequired": 64,
+   "category": "Body Armour",
+   "primaryValue": 1350,
+   "listingCount": 1,
+   "corrupted": false,
+   "sparkLine": {
+    "totalChange": 21.34,
+    "data": [
+     null,
+     0,
+     null,
+     -37.08,
+     -10.12,
+     null,
+     21.34
+    ]
+   }
+  },
+  {
+   "id": 590,
+   "itemId": "Pragmatism Runemastered Explorer Armour",
+   "detailsId": "pragmatism-runemastered-explorer-armour",
+   "name": "Pragmatism",
+   "baseType": "Runemastered Explorer Armour",
+   "levelRequired": 55,
+   "category": "Body Armour",
+   "primaryValue": 84,
+   "listingCount": 2,
+   "corrupted": false,
+   "sparkLine": {
+    "totalChange": 1100,
+    "data": [
+     null,
+     0,
+     null,
+     785.7,
+     1889,
+     1033,
+     1100
+    ]
+   }
+  },
+  {
+   "id": 804,
+   "itemId": "Pragmatism Maji Platemail",
+   "detailsId": "pragmatism-maji-platemail",
+   "name": "Pragmatism",
+   "baseType": "Maji Platemail",
+   "levelRequired": 65,
+   "category": "Body Armour",
+   "primaryValue": 53,
+   "listingCount": 326,
+   "corrupted": false,
+   "sparkLine": {
+    "totalChange": 960,
+    "data": [
+     0,
+     220,
+     728,
+     660,
+     880,
+     720,
+     960
+    ]
+   }
+  }
+ ]
+}

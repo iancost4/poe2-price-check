@@ -1,0 +1,106 @@
+{
+ "core": {
+  "items": [
+   {
+    "id": "divine",
+    "name": "Divine Orb",
+    "image": "https://assets.poe.ninja/poe2/items/stackablecurrency/currencymodvalues.webp",
+    "category": "Currency",
+    "detailsId": "divine-orb"
+   },
+   {
+    "id": "exalted",
+    "name": "Exalted Orb",
+    "image": "https://assets.poe.ninja/poe2/items/stackablecurrency/currencyaddmodtorare.webp",
+    "category": "Currency",
+    "detailsId": "exalted-orb"
+   },
+   {
+    "id": "chaos",
+    "name": "Chaos Orb",
+    "image": "https://assets.poe.ninja/poe2/items/stackablecurrency/currencyrerollrare.webp",
+    "category": "Currency",
+    "detailsId": "chaos-orb"
+   }
+  ],
+  "rates": {
+   "exalted": 274.7,
+   "chaos": 19.71
+  },
+  "primary": "divine",
+  "secondary": "chaos"
+ },
+ "lines": [
+  {
+   "id": 730,
+   "itemId": "Runeseeker's Call Runic Fork",
+   "detailsId": "runeseekers-call-runic-fork",
+   "name": "Runeseeker's Call",
+   "baseType": "Runic Fork",
+   "levelRequired": 90,
+   "category": "[Wand]",
+   "primaryValue": 200,
+   "listingCount": 45,
+   "corrupted": false,
+   "sparkLine": {
+    "totalChange": 596.9,
+    "data": [
+     0,
+     171.8,
+     143.9,
+     225.4,
+     736.2,
+     672.1,
+     596.9
+    ]
+   }
+  },
+  {
+   "id": 729,
+   "itemId": "Runeseeker's Call Runemastered Runic Fork",
+   "detailsId": "runeseekers-call-runemastered-runic-fork",
+   "name": "Runeseeker's Call",
+   "baseType": "Runemastered Runic Fork",
+   "levelRequired": 84,
+   "category": "[Wand]",
+   "primaryValue": 194.3,
+   "listingCount": 14,
+   "corrupted": false,
+   "sparkLine": {
+    "totalChange": 31.28,
+    "data": [
+     null,
+     0,
+     -45.95,
+     -32.09,
+     69.32,
+     52.23,
+     31.28
+    ]
+   },
+   "implicitModifiers": [
+    {
+     "text": "+300 to maximum [Ward|Runic Ward]",
+     "optional": true,
+     "statIds": [
+      "base_maximum_ward"
+     ]
+    },
+    {
+     "text": "(30-50)% chance for [Spell] Skills to fire 2 additional [Projectile|Projectiles]",
+     "optional": true,
+     "statIds": [
+      "spell_skills_fire_2_additional_projectiles_final_chance_%"
+     ]
+    },
+    {
+     "text": "(33-50)% increased Mana Regeneration Rate",
+     "optional": true,
+     "statIds": [
+      "mana_regeneration_rate_+%"
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,165 @@
+import { app, BrowserWindow, clipboard, globalShortcut, Menu, nativeImage, screen, shell, Tray } from 'electron';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { captureItemText } from '../core/capture';
+import { buildView } from '../core/format';
+import { NinjaPrices, type DiskStore } from '../core/ninja';
+import { parseItem } from '../core/parser';
+import type { OverlayView } from '../core/types';
+import { loadConfig } from './config';
+import { sendCtrlC } from './keyboard';
+import { TRAY_ICON_PNG_BASE64 } from './tray-icon';
+
+const WIDTH = 300;
+const HEIGHT = 240;
+
+if (!app.requestSingleInstanceLock()) app.quit();
+
+let overlay: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let hideTimer: NodeJS.Timeout | undefined;
+let busy = false;
+
+function diskStore(dir: string): DiskStore {
+  mkdirSync(dir, { recursive: true });
+  const file = (key: string) => join(dir, `${key.replace(/[^a-z0-9]+/gi, '_')}.json`);
+  return {
+    read: (key) => {
+      try {
+        return JSON.parse(readFileSync(file(key), 'utf8'));
+      } catch {
+        return null;
+      }
+    },
+    write: (key, value) => {
+      try {
+        writeFileSync(file(key), JSON.stringify(value));
+      } catch {
+        /* cache em disco é opcional */
+      }
+    },
+  };
+}
+
+function createOverlay(): BrowserWindow {
+  const win = new BrowserWindow({
+    width: WIDTH,
+    height: HEIGHT,
+    show: false,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    skipTaskbar: true,
+    focusable: false, // nunca rouba o foco do jogo
+    alwaysOnTop: true,
+    hasShadow: false,
+    webPreferences: {
+      preload: join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+    },
+  });
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.setIgnoreMouseEvents(true); // clique passa direto para o jogo
+  void win.loadFile(join(__dirname, '..', 'renderer', 'index.html'));
+  return win;
+}
+
+function showView(view: OverlayView, seconds: number): void {
+  if (!overlay) return;
+  const cursor = screen.getCursorScreenPoint();
+  const area = screen.getDisplayNearestPoint(cursor).workArea;
+  const x = Math.min(Math.max(cursor.x + 20, area.x), area.x + area.width - WIDTH);
+  const y = Math.min(Math.max(cursor.y + 20, area.y), area.y + area.height - HEIGHT);
+  overlay.setBounds({ x, y, width: WIDTH, height: HEIGHT });
+  overlay.webContents.send('overlay:view', view);
+  overlay.showInactive();
+  clearTimeout(hideTimer);
+  hideTimer = setTimeout(() => hideOverlay(), seconds * 1000);
+}
+
+function hideOverlay(): void {
+  clearTimeout(hideTimer);
+  overlay?.webContents.send('overlay:view', null);
+  overlay?.hide();
+}
+
+const errorView = (title: string, footer: string): OverlayView => ({
+  kind: 'error',
+  title,
+  subtitle: '',
+  rows: [],
+  footer,
+});
+
+app.whenReady().then(() => {
+  const userData = app.getPath('userData');
+  const configPath = join(userData, 'config.json');
+  const config = loadConfig(configPath);
+
+  const prices = new NinjaPrices({
+    league: config.league,
+    ttlMs: config.cacheTtlMinutes * 60_000,
+    disk: diskStore(join(userData, 'cache')),
+    fetchJson: async (url) => {
+      const res = await fetch(url, {
+        headers: { 'User-Agent': `poe2-price-check/${app.getVersion()}` },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    },
+  });
+
+  overlay = createOverlay();
+
+  // Uma pressão do atalho = uma cópia (Ctrl+C) = uma consulta. Repetições enquanto ocupado são ignoradas.
+  const onHotkey = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const text = await captureItemText({
+        clipboard,
+        sendCopy: sendCtrlC,
+        sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      });
+      if (text === null) {
+        showView(errorView('Nenhum item', 'Passe o mouse sobre um item no jogo e use o atalho.'), 3);
+        return;
+      }
+      const parsed = parseItem(text);
+      if (!parsed.ok) {
+        showView(errorView('Item não suportado', parsed.message), 4);
+        return;
+      }
+      const result = await prices.lookup(parsed.item);
+      showView(buildView(parsed.item, result), config.overlaySeconds);
+    } catch (err) {
+      showView(errorView('Erro', String(err instanceof Error ? err.message : err)), 5);
+    } finally {
+      busy = false;
+    }
+  };
+
+  const registered = globalShortcut.register(config.hotkey, () => void onHotkey());
+  if (!registered) {
+    showView(errorView('Atalho indisponível', `Não foi possível registrar "${config.hotkey}". Edite config.json.`), 10);
+  }
+
+  tray = new Tray(nativeImage.createFromBuffer(Buffer.from(TRAY_ICON_PNG_BASE64, 'base64')));
+  tray.setToolTip(`PoE2 Price Check — ${config.hotkey} (${config.league})`);
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: `Atalho: ${config.hotkey}`, enabled: false },
+      { label: 'Abrir config.json', click: () => void shell.openPath(configPath) },
+      { label: 'Limpar cache de preços', click: () => prices.clearCache() },
+      { type: 'separator' },
+      { label: 'Sair', click: () => app.quit() },
+    ]),
+  );
+});
+
+app.on('will-quit', () => globalShortcut.unregisterAll());
+// App de bandeja: não encerra ao fechar janelas.
+app.on('window-all-closed', () => {});

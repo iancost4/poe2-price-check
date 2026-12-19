@@ -47,7 +47,8 @@ export function buildView(item: ParsedItem, result: LookupResult, now = Date.now
     add('Divine', q.divine);
   }
   if (q.chaos !== undefined && q.exalted === undefined) add('Chaos', q.chaos, true);
-  if (q.volume !== undefined) rows.push({ label: 'Volume', value: fmt(q.volume) });
+  if (q.listings !== undefined) rows.push({ label: 'Anúncios', value: fmt(q.listings) });
+  else if (q.volume !== undefined) rows.push({ label: 'Volume (Divine)', value: fmt(q.volume) });
 
   return {
     kind: 'price',
