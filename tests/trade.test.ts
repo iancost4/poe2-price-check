@@ -152,7 +152,7 @@ describe('GearPricer', () => {
     const pricer = new GearPricer(trade, ninja, store);
     const view = await pricer.price(gear(f.rareRing));
     expect(view.kind).toBe('price');
-    expect(view.rows.map((r) => r.label)).toEqual(['Mediana', 'Menor', 'Maior', 'Confiança']);
+    expect(view.rows.map((r) => r.label)).toEqual(['Mediana dos mais baratos', 'Menor', 'Maior', 'Confiança']);
     expect(view.footer).toContain('nível 1/6');
     expect(view.rows.find((r) => r.label === 'Confiança')!.value).toBe('Alta'); // nível 1 com 3 anúncios válidos
     expect(calls.filter((c) => c.url.endsWith('/data/stats'))).toHaveLength(1);
