@@ -1,6 +1,7 @@
 import type { ParsedGear } from './gear';
 import type { NinjaPrices } from './ninja';
-import { buildTradeQuery, LEVELS, type BuiltQuery } from './trade-query';
+import { buildTradeQuery, WIDE_LEVEL, type BuiltQuery, type RelaxLevel } from './trade-query';
+import { assess, isBetter, scoringMods, type Assessment } from './trade-similarity';
 import { progressView, summarize, tradeView, TRADE_CURRENCY_NAMES } from './trade-price';
 import { TradeRateLimitError, type TradeClient } from './trade-client';
 import { StatCatalog } from './trade-stats';
@@ -20,6 +21,16 @@ export interface CatalogStore {
 }
 
 const CATALOG_TTL_MS = 24 * 3600_000;
+/** Níveis tentados (do mais para o menos exigente) quando a busca larga não acha anúncios. */
+const FALLBACK_LEVELS = [3, 4, 5];
+
+export interface PriceHooks {
+  /** Chamado com o primeiro preço (e a cada melhora) enquanto o app ainda refina. */
+  onUpdate?: (v: OverlayView) => void;
+  /** Marque `cancelled = true` para parar o refinamento (ex.: novo atalho). */
+  token?: { cancelled: boolean };
+}
+
 /** Se o limite do trade exigir espera maior que isto, a cascata para em vez de esperar. */
 const MAX_WAIT_MS = 4_000;
 
@@ -61,12 +72,16 @@ export class GearPricer {
   }
 
   /**
-   * Cascata automática: uma pressão do atalho percorre os níveis, do mais exato ao mais amplo, até
-   * achar anúncios. Cuidados com o limite do trade: buscas em série (o limitador espaça cada
-   * requisição), buscas idênticas vêm do cache, níveis que gerariam a mesma busca são pulados
-   * e a cascata PARA se o limite estiver perto (espera maior que MAX_WAIT_MS).
+   * Preço rápido + refinamento em segundo plano:
+   *  1. UMA busca larga (base/categoria + mods principais, mínimos folgados) → mostra o preço na hora
+   *     (`hooks.onUpdate`), com a confiança calculada pontuando localmente os anúncios por semelhança;
+   *  2. refina com buscas mais estritas (níveis 1 e 2), mostrando "buscando mais parecidos…", e
+   *     atualiza preço/confiança se vier um resultado melhor; para ao chegar em confiança alta;
+   *  3. se a busca larga não achar nada, relaxa (níveis 4, 5 e o piso da base) até achar algo.
+   * Cuidados com o limite do trade: série, espaçamento, cache, parada quando o limite está perto,
+   * e cancelamento (`hooks.token.cancelled`) se o jogador apertar o atalho de novo.
    */
-  async price(gear: ParsedGear, onProgress?: (v: OverlayView) => void): Promise<OverlayView> {
+  async price(gear: ParsedGear, hooks: PriceHooks = {}): Promise<OverlayView> {
     const fail = (footer: string): OverlayView => ({ kind: 'error', title: gear.name, subtitle: '', rows: [], footer });
     try {
       const catalog = await this.loadCatalog();
@@ -75,41 +90,81 @@ export class GearPricer {
         const name = TRADE_CURRENCY_NAMES[id];
         return name && conv ? conv.toDivine(amount, name) : undefined;
       };
-
+      const ours = scoringMods(gear, catalog);
+      const seen = new Set<string>();
       let tried = 0;
-      let previousBody = '';
-      let last: BuiltQuery | undefined;
-      for (let level = 0; level < LEVELS.length; level++) {
-        const built = buildTradeQuery(gear, catalog, level);
-        if (!built.ok) {
-          if (level === 0) {
-            this.onDebug?.({ gear, catalogSize: catalog.size, used: [], skipped: gear.mods.map((m) => m.text), error: built.message });
-            return fail(`${built.message} (${gear.mods.length} linhas lidas, catálogo com ${catalog.size} stats)`);
-          }
-          continue;
-        }
-        const body = JSON.stringify(built.query.body);
-        if (body === previousBody) continue; // este nível geraria a mesma busca do anterior
-        previousBody = body;
-        last = built.query;
-        if (level === 0) this.onDebug?.({ gear, catalogSize: catalog.size, used: built.query.used, skipped: built.query.skipped });
 
+      /** Faz (no máximo) uma busca do nível; null se pulada (mesma busca já feita / não monta). */
+      const attempt = async (
+        level: number | RelaxLevel,
+        refining?: string,
+      ): Promise<{ q: BuiltQuery; a: Assessment | null } | 'stop' | null> => {
+        const built = buildTradeQuery(gear, catalog, level);
+        if (!built.ok) return null;
+        const body = JSON.stringify(built.query.body);
+        if (seen.has(body)) return null;
+        seen.add(body);
         const wait = this.trade.blockedForMs();
         if (wait > MAX_WAIT_MS) {
-          return fail(
-            `Limite do trade próximo: parei no nível ${level}/${LEVELS.length} sem anúncios. Tente de novo em ${Math.ceil(wait / 1000)}s.`,
-          );
+          this.limitNote = `Limite do trade próximo: tente de novo em ${Math.ceil(wait / 1000)}s.`;
+          return 'stop';
         }
-        onProgress?.(progressView(gear, built.query));
+        if (!refining) hooks.onUpdate?.(progressView(gear, built.query));
+        else if (hooks.token?.cancelled) return 'stop';
         tried++;
         const res = await this.trade.search(built.query.body);
-        const summary = summarize(res.listings, res.total, toDivine, conv?.exaltedPerDivine);
-        if (summary) return tradeView(gear, summary, built.query, tried);
+        const levelConf = built.query.confidence;
+        const a = assess(res.listings, ours, levelConf, (ls) => summarize(ls, res.total, toDivine, conv?.exaltedPerDivine));
+        return { q: built.query, a };
+      };
+
+      this.limitNote = '';
+      const first = buildTradeQuery(gear, catalog, WIDE_LEVEL);
+      if (!first.ok) {
+        this.onDebug?.({ gear, catalogSize: catalog.size, used: [], skipped: gear.mods.map((m) => m.text), error: first.message });
+        return fail(`${first.message} (${gear.mods.length} linhas lidas, catálogo com ${catalog.size} stats)`);
       }
-      return tradeView(gear, null, last!, tried);
+      this.onDebug?.({ gear, catalogSize: catalog.size, used: first.query.used, skipped: first.query.skipped });
+
+      const wide = await attempt(WIDE_LEVEL);
+      if (wide === 'stop') return fail(this.limitNote);
+      if (wide && wide.a) {
+        let best = { q: wide.q, a: wide.a };
+        // Mostra já; refina em seguida.
+        const refineLevels = [0, 1];
+        const keepLooking = best.a.confidence !== 'alta';
+        hooks.onUpdate?.(tradeView(gear, best.a, best.q, { tried, refining: keepLooking ? 'buscando mais parecidos…' : undefined }));
+        if (keepLooking) {
+          for (const lvl of refineLevels) {
+            if (hooks.token?.cancelled) break;
+            const r = await attempt(lvl, 'refine');
+            if (r === 'stop') break;
+            if (!r || !r.a) continue;
+            if (isBetter(r.a, best.a)) {
+              best = { q: r.q, a: r.a };
+              hooks.onUpdate?.(tradeView(gear, best.a, best.q, { tried, refining: best.a.confidence === 'alta' ? undefined : 'buscando mais parecidos…' }));
+            }
+            if (best.a.confidence === 'alta') break;
+          }
+        }
+        return tradeView(gear, best.a, best.q, { tried });
+      }
+
+      // A busca larga não achou nada: relaxa até achar algo (as estritas seriam subconjuntos dela).
+      let last: BuiltQuery = first.query;
+      for (const lvl of FALLBACK_LEVELS) {
+        const r = await attempt(lvl);
+        if (r === 'stop') return fail(this.limitNote);
+        if (!r) continue;
+        last = r.q;
+        if (r.a) return tradeView(gear, r.a, r.q, { tried });
+      }
+      return tradeView(gear, null, last, { tried });
     } catch (err) {
       if (err instanceof TradeRateLimitError) return fail(err.message);
       return fail(`Falha no trade: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
+
+  private limitNote = '';
 }

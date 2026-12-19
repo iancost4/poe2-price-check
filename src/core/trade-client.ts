@@ -89,6 +89,8 @@ export class RateLimiter {
 export interface TradeListing {
   price?: { amount: number; currency: string };
   account?: string;
+  /** Linhas de mod do item anunciado (explícitos, fractured, desecrated); undefined se o trade não as enviou. */
+  mods?: string[];
 }
 
 export interface TradeSearchResult {
@@ -117,6 +119,14 @@ const MAX_CACHED = 100;
 
 const BASE = 'https://www.pathofexile.com/api/trade2';
 const MAX_FETCH = 10;
+
+/** Linhas de mod de um item do fetch do trade (campos *Mods); undefined se nenhum campo veio. */
+function modLines(item: any): string[] | undefined {
+  if (!item) return undefined;
+  const fields = ['explicitMods', 'fracturedMods', 'desecratedMods'];
+  if (!fields.some((f) => Array.isArray(item[f]))) return undefined;
+  return fields.flatMap((f) => (Array.isArray(item[f]) ? item[f].filter((x: unknown) => typeof x === 'string') : []));
+}
 
 export class TradeClient {
   private cache = new Map<string, { at: number; value: TradeSearchResult }>();
@@ -183,7 +193,11 @@ export class TradeClient {
       })) as { result?: any[] };
       listings = (fetched.result ?? [])
         .filter((r) => r?.listing?.price)
-        .map((r) => ({ price: { amount: r.listing.price.amount, currency: r.listing.price.currency }, account: r.listing.account?.name }));
+        .map((r) => ({
+          price: { amount: r.listing.price.amount, currency: r.listing.price.currency },
+          account: r.listing.account?.name,
+          mods: modLines(r.item),
+        }));
     }
     const value = { searchId: found.id ?? '', total: found.total ?? listings.length, listings };
     this.remember(cacheKey, value);

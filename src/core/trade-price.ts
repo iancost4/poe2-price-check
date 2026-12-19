@@ -2,7 +2,8 @@ import type { TradeListing } from './trade-client';
 import type { OverlayView } from './types';
 import { fmt } from './format';
 import type { ParsedGear } from './gear';
-import { confidenceFor, LEVELS, type BuiltQuery } from './trade-query';
+import type { BuiltQuery } from './trade-query';
+import type { Assessment } from './trade-similarity';
 
 export interface PriceSummary {
   /** Anúncios com preço convertível usados no cálculo. */
@@ -57,44 +58,56 @@ function subtitleOf(gear: ParsedGear): string {
   return `${rarity} · ${gear.tier ? `Tier ${gear.tier}` : gear.baseType ?? gear.itemClass}`;
 }
 
-/** Overlay de andamento enquanto a cascata percorre os níveis. */
+/** Overlay de andamento (nenhum preço ainda). */
 export function progressView(gear: ParsedGear, q: BuiltQuery): OverlayView {
   return {
     kind: 'info',
     title: gear.name,
     subtitle: subtitleOf(gear),
     rows: [],
-    footer: `Buscando no trade… nível ${q.level + 1}/${LEVELS.length} · ${q.levelName} (${q.levelDetail})`,
+    footer: `Buscando no trade… ${q.label} (${q.levelDetail})`,
   };
 }
 
-/** Resultado da cascata: `s` é o resumo do nível em que se acharam anúncios (ou null se nenhum nível achou). */
-export function tradeView(gear: ParsedGear, s: PriceSummary | null, q: BuiltQuery, tried = 1): OverlayView {
+export interface ViewOpts {
+  /** Quantas buscas foram feitas até aqui. */
+  tried?: number;
+  /** Texto de andamento enquanto o app refina em segundo plano (ex.: "buscando mais parecidos…"). */
+  refining?: string;
+}
+
+/** Preço + confiança de um resultado avaliado; `a` null = nenhuma busca achou anúncios. */
+export function tradeView(gear: ParsedGear, a: Assessment | null, q: BuiltQuery, opts: ViewOpts = {}): OverlayView {
+  const { tried = 1, refining } = opts;
   const title = gear.name;
   const subtitle = subtitleOf(gear);
-  if (!s) {
+  if (!a) {
     return {
       kind: 'error', title, subtitle, rows: [],
       footer: `Sem preço: ${tried} busca${tried > 1 ? 's' : ''} sem anúncios, até "${q.levelName.toLowerCase()}".`,
     };
   }
-  const conf = confidenceFor(q.level, s.count);
-  const confLabel = `${titleCase(conf)}${q.note ? ` · ${q.note}` : ''}`;
+  const s = a.summary;
+  const confLabel = `${titleCase(a.confidence)}${q.note ? ` · ${q.note}` : ''}`;
   const both = (d: number) => {
     const ex = s.exaltedPerDivine ? ` ≈ ${fmt(d * s.exaltedPerDivine)} ex` : '';
     return `${fmt(d)} div${ex}`;
   };
-  const found = `nível ${q.level + 1}/${LEVELS.length} · ${q.levelName} (${q.levelDetail})`;
+  const ads = a.scored
+    ? `${a.similar} parecido${a.similar === 1 ? '' : 's'} de ${a.count} anúncios`
+    : `${s.count} de ${s.total} anúncios`;
+  const parts = [`trade · ${q.label} (${q.levelDetail})`, ads];
+  if (tried > 1) parts.push(`${tried} buscas`);
   return {
     kind: 'price',
     title,
-    subtitle,
+    subtitle: refining ? `${subtitle} · ⟳` : subtitle,
     rows: [
       { label: 'Mediana', value: both(s.medianDivine), main: true },
       { label: 'Menor', value: both(s.minDivine) },
       { label: 'Maior', value: both(s.maxDivine) },
       { label: 'Confiança', value: confLabel },
     ],
-    footer: `trade · ${found} · ${s.count} de ${s.total} anúncios${tried > 1 ? ` · ${tried} buscas` : ''}`,
+    footer: `${refining ? `⟳ ${refining} · ` : ''}${parts.join(' · ')}`,
   };
 }
