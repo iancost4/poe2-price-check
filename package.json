@@ -1,0 +1,38 @@
+{
+  "name": "poe2-price-check",
+  "version": "0.1.0",
+  "description": "Overlay gratuito de price check para Path of Exile 2 (dados da poe.ninja)",
+  "main": "dist/main/main.js",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/copy-assets.mjs",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "dist": "npm run build && electron-builder --win portable --publish never"
+  },
+  "build": {
+    "appId": "dev.iancost4.poe2pricecheck",
+    "productName": "PoE2 Price Check",
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "portable"
+      ]
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "koffi": "^3.5.1"
+  }
+}

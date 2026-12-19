@@ -1,0 +1,11 @@
+html, body { margin: 0; background: transparent; font-family: "Segoe UI", sans-serif; color: #e8dcc0; overflow: hidden; }
+.card { margin: 6px; padding: 10px 14px; background: rgba(18, 14, 10, 0.94); border: 1px solid #6b5a3a; border-radius: 6px; box-shadow: 0 2px 10px rgba(0,0,0,.6); }
+.hidden { display: none; }
+.title { font-size: 15px; font-weight: 600; color: #f1d58a; }
+.subtitle { font-size: 11px; color: #9c8f78; margin-bottom: 6px; }
+.body .row { display: flex; justify-content: space-between; gap: 18px; font-size: 14px; }
+.body .row .label { color: #b9ad96; }
+.body .row .value { font-weight: 600; }
+.body .main .value { color: #ffffff; font-size: 16px; }
+.footer { margin-top: 6px; font-size: 10px; color: #7d7360; }
+.error .title { color: #e08a7a; }
