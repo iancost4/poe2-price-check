@@ -177,7 +177,15 @@ export class GearPricer {
       const name = TRADE_CURRENCY_NAMES[id];
       return name && conv ? conv.toDivine(amount, name) : undefined;
     };
-    this.onDebug?.({ gear, catalogSize: catalog.size, used: [], skipped: [] });
-    return new PanelSession({ gear, catalog, trade: this.trade, toDivine, exaltedPerDivine: conv?.exaltedPerDivine, onState, onLog });
+    const session = new PanelSession({ gear, catalog, trade: this.trade, toDivine, exaltedPerDivine: conv?.exaltedPerDivine, onState, onLog });
+    const mods = session.snapshot().mods;
+    const ids = new Set(mods.map((m) => m.text));
+    this.onDebug?.({
+      gear,
+      catalogSize: catalog.size,
+      used: mods.map((m) => `${m.enabled ? 'ligado' : 'desligado'} · ${m.text} · mín ${m.min ?? '—'} · ${m.id}`),
+      skipped: gear.mods.filter((m) => !ids.has(m.text)).map((m) => `${m.section}: ${m.text}`),
+    });
+    return session;
   }
 }
