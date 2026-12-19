@@ -32,6 +32,7 @@ preço entre os 10 anúncios mais baratos, em Divine e Exalted (conversão pelos
 Como a busca é montada:
 
 - mesmo tipo-base (raros) ou mesma categoria (mágicos, que não trazem o tipo-base em linha própria);
+- **Waystones**: categoria de waystone + o mesmo tier (mods entram quando reconhecidos);
 - só mods **explícitos**; cada um com valor mínimo de 90% do valor do seu item;
 - o anúncio precisa ter pelo menos ~60% desses mods (grupo `count`);
 - mods que o trade não reconhece são ignorados e o overlay informa quantos foram usados/ignorados;

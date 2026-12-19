@@ -132,3 +132,25 @@ Item Level: 12
 --------
 +40 to maximum Life
 `;
+
+// Formato do Waystone ESCRITO DE MEMÓRIA (sem Item Level; tier em "Waystone Tier"). Conferir com um item real.
+export const waystoneRare = `Item Class: Waystones
+Rarity: Rare
+Desolate Passage
+Waystone (Tier 15)
+--------
+Waystone Tier: 15
+Revives Available: 2
+--------
+Monsters have +50% increased Pack Size
++40 to maximum Life
+--------
+Can be used in the Realmgate to unlock a new Map Area.
+`;
+
+export const waystoneNormal = `Item Class: Waystones
+Rarity: Normal
+Waystone (Tier 3)
+--------
+Waystone Tier: 3
+`;

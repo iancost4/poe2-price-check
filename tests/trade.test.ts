@@ -163,3 +163,26 @@ describe('GearPricer', () => {
     expect((await pricer.price(gear(f.rareRing))).kind).toBe('error');
   });
 });
+
+describe('Waystones', () => {
+  const catalog = StatCatalog.fromResponse(jf('stats'));
+  it('lê o tier e considera as seções sem Item Level', () => {
+    const g = gear(f.waystoneRare);
+    expect(g).toMatchObject({ itemClass: 'Waystones', tier: 15 });
+    expect(g.mods.some((m) => m.text === '+40 to maximum Life')).toBe(true);
+  });
+  it('busca por categoria de waystone + tier, sem usar o tipo-base com tier', () => {
+    const r = buildTradeQuery(gear(f.waystoneRare), catalog);
+    if (!r.ok) throw new Error(r.message);
+    const q = (r.query.body as any).query;
+    expect(q.type).toBeUndefined();
+    expect(q.filters.type_filters.filters.category.option).toBe('map.waystone');
+    expect(q.filters.map_filters.filters.map_tier).toEqual({ min: 15, max: 15 });
+    expect(q.stats[0].filters).toHaveLength(1);
+  });
+  it('waystone normal (sem mods) busca só por tier', () => {
+    const r = buildTradeQuery(gear(f.waystoneNormal), catalog);
+    if (!r.ok) throw new Error(r.message);
+    expect((r.query.body as any).query.stats).toEqual([]);
+  });
+});

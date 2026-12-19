@@ -5,7 +5,7 @@ import type { StatCatalog } from './trade-stats';
 const CATEGORY_BY_CLASS: Record<string, string> = {
   'body armours': 'armour.chest', helmets: 'armour.helmet', gloves: 'armour.gloves', boots: 'armour.boots',
   shields: 'armour.shield', bucklers: 'armour.buckler', foci: 'armour.focus', quivers: 'armour.quiver',
-  rings: 'accessory.ring', amulets: 'accessory.amulet', belts: 'accessory.belt',
+  waystones: 'map.waystone', rings: 'accessory.ring', amulets: 'accessory.amulet', belts: 'accessory.belt',
   bows: 'weapon.bow', crossbows: 'weapon.crossbow', wands: 'weapon.wand', staves: 'weapon.staff',
   quarterstaves: 'weapon.warstaff', sceptres: 'weapon.sceptre', spears: 'weapon.spear',
   'one hand maces': 'weapon.onemace', 'two hand maces': 'weapon.twomace', flails: 'weapon.flail',
@@ -44,15 +44,25 @@ export function buildTradeQuery(gear: ParsedGear, catalog: StatCatalog): BuildRe
     filters.push(f);
     used.push(mod.text);
   }
-  if (!filters.length) return { ok: false, message: 'Nenhum mod do item foi reconhecido no trade.' };
+  const waystone = /^waystones?$/i.test(gear.itemClass);
+  // Waystones valem sobretudo pelo tier: a busca por tier funciona mesmo sem mods reconhecidos.
+  if (!filters.length && !(waystone && gear.tier)) {
+    return { ok: false, message: 'Nenhum mod do item foi reconhecido no trade.' };
+  }
 
   const query: Record<string, any> = {
     status: { option: 'online' },
-    stats: [{ type: 'count', filters, value: { min: Math.max(1, Math.ceil(filters.length * 0.6)) } }],
+    stats: filters.length
+      ? [{ type: 'count', filters, value: { min: Math.max(1, Math.ceil(filters.length * 0.6)) } }]
+      : [],
     filters: { misc_filters: { filters: { corrupted: { option: String(gear.corrupted) } } } },
   };
 
-  if (gear.baseType) {
+  if (waystone) {
+    // O tipo-base de Waystone inclui o tier ("Waystone (Tier 15)"), então busca por categoria + tier.
+    query.filters.type_filters = { filters: { category: { option: 'map.waystone' } } };
+    if (gear.tier) query.filters.map_filters = { filters: { map_tier: { min: gear.tier, max: gear.tier } } };
+  } else if (gear.baseType) {
     query.type = gear.baseType;
   } else {
     const category = CATEGORY_BY_CLASS[gear.itemClass.toLowerCase()];

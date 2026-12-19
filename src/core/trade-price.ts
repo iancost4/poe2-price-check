@@ -49,7 +49,7 @@ export function summarize(
 
 export function tradeView(gear: ParsedGear, s: PriceSummary | null, used: number, skipped: number): OverlayView {
   const title = gear.baseType ? `${gear.name}` : gear.name;
-  const subtitle = `${gear.rarity === 'Rare' ? 'Raro' : gear.rarity === 'Magic' ? 'Mágico' : 'Normal'} · ${gear.baseType ?? gear.itemClass}`;
+  const subtitle = `${gear.rarity === 'Rare' ? 'Raro' : gear.rarity === 'Magic' ? 'Mágico' : 'Normal'} · ${gear.tier ? `Tier ${gear.tier}` : gear.baseType ?? gear.itemClass}`;
   if (!s) {
     return { kind: 'error', title, subtitle, rows: [], footer: 'Nenhum anúncio parecido encontrado no trade.' };
   }
