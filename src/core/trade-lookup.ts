@@ -170,7 +170,7 @@ export class GearPricer {
   private limitNote = '';
 
   /** Painel interativo (estilo Awakened/Exiled Exchange): a sessão ainda não buscou; chame `search()`. */
-  async openPanel(gear: ParsedGear, onState: (s: PanelState) => void): Promise<PanelSession> {
+  async openPanel(gear: ParsedGear, onState: (s: PanelState) => void, onLog?: (line: string) => void): Promise<PanelSession> {
     const catalog = await this.loadCatalog();
     const conv = await this.ninja.currencyConverter();
     const toDivine = (amount: number, id: string) => {
@@ -178,6 +178,6 @@ export class GearPricer {
       return name && conv ? conv.toDivine(amount, name) : undefined;
     };
     this.onDebug?.({ gear, catalogSize: catalog.size, used: [], skipped: [] });
-    return new PanelSession({ gear, catalog, trade: this.trade, toDivine, exaltedPerDivine: conv?.exaltedPerDivine, onState });
+    return new PanelSession({ gear, catalog, trade: this.trade, toDivine, exaltedPerDivine: conv?.exaltedPerDivine, onState, onLog });
   }
 }

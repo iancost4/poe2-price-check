@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseGear } from '../src/core/gear';
 import { StatCatalog, type StatEntry } from '../src/core/trade-stats';
 import { applyMode, buildManualQuery, initialFilters, ago } from '../src/core/trade-manual';
@@ -69,11 +69,40 @@ describe('painel manual (estilo Awakened/Exiled Exchange)', () => {
     expect(last).toMatchObject({ status: 'done', total: 40 });
     expect(last.listings[0]).toEqual({ price: '2 divine', account: 'a#1', listed: 'há 1 h' });
     expect(last.estimate?.median).toBe('2 div');
-    await s.setMod(0, { min: 50 });
-    await s.setInstant(false);
-    await s.setMode('exact');
-    expect(bodies).toHaveLength(4); // 1 busca por mudança, nenhuma extra
-    expect(bodies[2].query.status.option).toBe('online');
+    vi.useFakeTimers();
+    // três edições seguidas, dentro da espera: só UMA busca, com o estado final
+    void s.setMod(0, { min: 50 });
+    void s.setInstant(false);
+    const done = s.setMode('exact');
+    expect(states[states.length - 1].status).toBe('pending');
+    expect(bodies).toHaveLength(1); // nada buscado ainda
+    await vi.advanceTimersByTimeAsync(1000);
+    await done;
+    vi.useRealTimers();
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1].query.status.option).toBe('online');
+  });
+
+  it('padrões: compra instantânea ligada e mods principais ligados (projéteis, dano, etc.)', () => {
+    const s = new PanelSession({ gear: g, catalog, trade: {} as TradeClient, toDivine: () => undefined, onState: () => {} });
+    const st = s.snapshot();
+    expect(st.instantBuyout).toBe(true);
+    expect(st.mods.find((m) => m.text.includes('additional Projectiles'))!.enabled).toBe(true);
+  });
+
+  it('limite do trade: erro claro com o tempo de espera, sem travar nem tentar sozinho', async () => {
+    const { RateLimiter, TradeClient } = await import('../src/core/trade-client');
+    let calls = 0;
+    const lim = new RateLimiter(async () => {}, Date.now, 0);
+    lim.update({ 'retry-after': '45' }, 429);
+    const trade = new TradeClient({ http: async () => { calls++; return { status: 200, headers: {}, json: {} }; }, league: 'L', limiter: lim });
+    const states: PanelState[] = [];
+    const s = new PanelSession({ gear: g, catalog, trade, toDivine: () => undefined, onState: (x) => states.push(x) });
+    await s.search();
+    const last = states[states.length - 1];
+    expect(last.status).toBe('error');
+    expect(last.message).toMatch(/45s/);
+    expect(calls).toBe(0);
   });
 
   it('sem anúncios: avisa e não afrouxa por conta própria', async () => {

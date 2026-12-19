@@ -172,12 +172,18 @@ export class TradeClient {
   }
 
   /** UMA busca (POST) + UM fetch (GET, até 10 anúncios, os mais baratos). */
-  async search(body: unknown): Promise<TradeSearchResult> {
+  async search(body: unknown, opts: { maxWaitMs?: number } = {}): Promise<TradeSearchResult> {
+    /** Em vez de ficar dormindo no limitador (UI parada), falha logo dizendo quanto falta. */
+    const guard = () => {
+      const wait = this.o.limiter.blockedForMs();
+      if (opts.maxWaitMs !== undefined && wait > opts.maxWaitMs) throw new TradeRateLimitError(Math.ceil(wait / 1000));
+    };
     const key = JSON.stringify(body);
     const cacheKey = `${this.o.league}|${key}`;
     const hit = this.cache.get(cacheKey);
     if (hit && this.now() - hit.at < this.ttl) return hit.value;
 
+    guard();
     const found = (await this.call({
       method: 'POST',
       url: `${BASE}/search/poe2/${encodeURIComponent(this.o.league)}`,
@@ -188,6 +194,7 @@ export class TradeClient {
     const ids = (found.result ?? []).slice(0, MAX_FETCH);
     let listings: TradeListing[] = [];
     if (found.id && ids.length) {
+      guard();
       const fetched = (await this.call({
         method: 'GET',
         url: `${BASE}/fetch/${ids.join(',')}?query=${encodeURIComponent(found.id)}`,

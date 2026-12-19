@@ -7,6 +7,7 @@
   const send = (a) => api.action(a);
   $('close').onclick = () => send({ type: 'close' });
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape') send({ type: 'close' }); });
+  $('retry').onclick = () => send({ type: 'retry' });
   $('exact').onclick = () => send({ type: 'mode', mode: 'exact' });
   $('broad').onclick = () => send({ type: 'mode', mode: 'broad' });
   $('instant').onchange = (e) => send({ type: 'instant', on: e.target.checked });
@@ -59,7 +60,12 @@
       r.textContent = `  faixa ${s.estimate.min} – ${s.estimate.max} · confiança ${s.estimate.reliability} (pela quantidade de anúncios)`;
       est.append(b, r);
     }
-    $('count').textContent = s.status === 'searching' ? 'Buscando…' : `${s.listings.length} de ${s.total} anúncios (do mais barato)`;
+    $('count').textContent =
+      s.status === 'searching' ? 'Buscando…'
+      : s.status === 'pending' ? 'Alterado — busco quando você parar de mexer…'
+      : s.status === 'error' ? 'Busca não concluída'
+      : `${s.listings.length} de ${s.total} anúncios (do mais barato)`;
+    $('retry').classList.toggle('hidden', s.status !== 'error');
     $('message').textContent = s.message || '';
     const tbody = document.querySelector('#listings tbody');
     tbody.replaceChildren();

@@ -14,7 +14,8 @@ export interface PanelState {
   mode: SearchMode;
   instantBuyout: boolean;
   mods: ModFilter[];
-  status: 'searching' | 'done' | 'error';
+  /** pending = o jogador mexeu e a busca sai quando ele parar (debounce); nada é buscado em segundo plano. */
+  status: 'pending' | 'searching' | 'done' | 'error';
   message?: string;
   /** Total de anúncios que o trade encontrou (os mostrados são só os primeiros). */
   total: number;
@@ -30,6 +31,12 @@ export interface PanelDeps {
   exaltedPerDivine?: number;
   onState: (s: PanelState) => void;
   now?: () => number;
+  /** Espera depois da última edição antes de buscar (reduz requests). Padrão 900 ms. */
+  debounceMs?: number;
+  /** Se o limite do trade exigir espera maior que isto, mostra o erro em vez de travar. Padrão 3 s. */
+  maxWaitMs?: number;
+  /** Diagnóstico (arquivo de log). */
+  onLog?: (line: string) => void;
 }
 
 const fmtNum = (n: number) => (n >= 100 ? n.toFixed(0) : n >= 10 ? n.toFixed(1) : n.toFixed(2)).replace(/\.?0+$/, '');
@@ -42,6 +49,8 @@ const fmtNum = (n: number) => (n >= 100 ? n.toFixed(0) : n >= 10 ? n.toFixed(1) 
 export class PanelSession {
   private state: PanelState;
   private seq = 0;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private settle: (() => void) | undefined;
   private readonly now: () => number;
 
   constructor(private readonly d: PanelDeps) {
@@ -68,14 +77,24 @@ export class PanelSession {
     this.d.onState(this.state);
   }
 
+  /** Agenda a busca para depois que o jogador parar de mexer; cada edição reinicia a espera. */
+  private schedule(patch: Partial<PanelState>): Promise<void> {
+    clearTimeout(this.timer);
+    this.settle?.(); // a edição anterior foi substituída por esta
+    this.seq++; // invalida a busca em andamento
+    this.emit({ ...patch, status: 'pending', message: undefined });
+    return new Promise((resolve) => {
+      this.settle = resolve;
+      this.timer = setTimeout(() => void this.search().then(resolve), this.d.debounceMs ?? 900);
+    });
+  }
+
   setMode(mode: SearchMode): Promise<void> {
-    this.state = { ...this.state, mode, mods: applyMode(this.state.mods, mode) };
-    return this.search();
+    return this.schedule({ mode, mods: applyMode(this.state.mods, mode) });
   }
 
   setInstant(on: boolean): Promise<void> {
-    this.state = { ...this.state, instantBuyout: on };
-    return this.search();
+    return this.schedule({ instantBuyout: on });
   }
 
   setMod(index: number, patch: { enabled?: boolean; min?: number | null }): Promise<void> {
@@ -86,18 +105,22 @@ export class PanelSession {
       if (patch.min !== undefined) next.min = patch.min === null || !Number.isFinite(patch.min) ? undefined : patch.min;
       return next;
     });
-    this.state = { ...this.state, mods };
-    return this.search();
+    return this.schedule({ mods });
   }
 
   /** Faz a busca com o estado atual e publica o resultado; respostas de buscas antigas são descartadas. */
   async search(): Promise<void> {
+    clearTimeout(this.timer);
+    this.settle?.();
+    this.settle = undefined;
     const id = ++this.seq;
     const q = buildManualQuery(this.d.gear, this.state.mods, { instantBuyout: this.state.instantBuyout });
     if (!q.ok) return this.emit({ status: 'error', message: q.message, listings: [], estimate: undefined, total: 0 });
     this.emit({ status: 'searching', message: undefined });
     try {
-      const res = await this.d.trade.search(q.body);
+      const t0 = this.now();
+      const res = await this.d.trade.search(q.body, { maxWaitMs: this.d.maxWaitMs ?? 3000 });
+      this.d.onLog?.(`busca ok em ${this.now() - t0} ms: ${res.listings.length} de ${res.total} anúncios; corpo=${JSON.stringify(q.body)}`);
       if (id !== this.seq) return;
       const sum = summarize(res.listings, res.total, this.d.toDivine, this.d.exaltedPerDivine);
       const both = (div: number) => (this.d.exaltedPerDivine && div < 1 ? `${fmtNum(div * this.d.exaltedPerDivine)} ex` : `${fmtNum(div)} div`);
@@ -111,10 +134,11 @@ export class PanelSession {
           : undefined,
       });
     } catch (err) {
+      this.d.onLog?.(`busca falhou: ${err instanceof Error ? err.message : String(err)}; corpo=${JSON.stringify(q.body)}`);
       if (id !== this.seq) return;
       this.emit({
         status: 'error',
-        message: err instanceof TradeRateLimitError ? err.message : `Falha no trade: ${err instanceof Error ? err.message : String(err)}`,
+        message: err instanceof TradeRateLimitError ? `${err.message} Nada será buscado sozinho: use "Tentar de novo".` : `Falha no trade: ${err instanceof Error ? err.message : String(err)}`,
       });
     }
   }

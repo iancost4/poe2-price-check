@@ -19,3 +19,5 @@ table { width: 100%; border-collapse: collapse; margin-top: 4px; }
 th { text-align: left; color: #9c8f78; font-weight: 400; font-size: 11px; }
 td { padding: 2px 4px 2px 0; }
 td:first-child { font-weight: 600; white-space: nowrap; }
+.hidden { display: none; }
+input[type=checkbox] { accent-color: #c9a24a; width: 14px; height: 14px; }

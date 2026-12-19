@@ -1,5 +1,5 @@
 import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, screen, shell, Tray } from 'electron';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { captureItemText } from '../core/capture';
 import { buildView } from '../core/format';
@@ -239,7 +239,8 @@ app.whenReady().then(() => {
     if (e.sender !== panelWin?.webContents) return;
     if (a?.type === 'close') return closePanel();
     if (!session) return;
-    if (a?.type === 'mode' && (a.mode === 'exact' || a.mode === 'broad')) void session.setMode(a.mode);
+    if (a?.type === 'retry') void session.search();
+    else if (a?.type === 'mode' && (a.mode === 'exact' || a.mode === 'broad')) void session.setMode(a.mode);
     else if (a?.type === 'instant') void session.setInstant(Boolean(a.on));
     else if (a?.type === 'mod' && Number.isInteger(a.index)) {
       void session.setMod(a.index, {
@@ -273,10 +274,18 @@ app.whenReady().then(() => {
           const win = openPanelWindow();
           const s = await gearPricer.openPanel(gear.gear, (st) => {
             if (panelWin === win && !win.isDestroyed()) win.webContents.send('panel:state', st);
+          }, (line) => {
+            try {
+              appendFileSync(join(app.getPath('userData'), 'panel-log.txt'), `${new Date().toISOString()} ${line}\n`);
+            } catch {
+              /* opcional */
+            }
           });
           if (panelWin !== win) return; // o jogador já fechou/reabriu o painel
           session = s;
           hideOverlay();
+          // Só busca com a página pronta: eventos enviados antes do carregamento se perdem.
+          if (win.webContents.isLoading()) await new Promise<void>((r) => win.webContents.once('did-finish-load', () => r()));
           void s.search();
           return;
         }
@@ -288,6 +297,7 @@ app.whenReady().then(() => {
       const result = await prices.lookup(parsed.item);
       showView(buildView(parsed.item, result), config.overlaySeconds);
     } catch (err) {
+      closePanel(); // não deixa um painel vazio aberto se o catálogo/busca inicial falhou
       showView(errorView('Erro', String(err instanceof Error ? err.message : err)), 5);
     } finally {
       busy = false;
@@ -307,6 +317,7 @@ app.whenReady().then(() => {
       { label: 'Abrir config.json', click: () => void shell.openPath(configPath) },
       { label: 'Limpar cache de preços', click: () => prices.clearCache() },
       { label: 'Abrir último item lido (diagnóstico)', click: () => void shell.openPath(join(userData, 'last-item.json')) },
+      { label: 'Abrir log do painel (diagnóstico)', click: () => void shell.openPath(join(userData, 'panel-log.txt')) },
       { type: 'separator' },
       { label: 'Sair', click: () => app.quit() },
     ]),
