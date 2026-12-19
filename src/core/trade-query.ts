@@ -43,6 +43,12 @@ export const LEVELS: RelaxLevel[] = [
   { name: 'Piso: só o tipo-base', minFactor: 0, countFraction: 0, pool: 'none', confidence: 'baixa', note: 'só o piso da base, ignora os mods' },
 ];
 
+/**
+ * Busca larga e única que abre a cascata: base/categoria + mods principais com mínimos folgados.
+ * Dá um preço rápido; a semelhança real é medida localmente nos anúncios (trade-similarity).
+ */
+export const WIDE_LEVEL: RelaxLevel = { name: 'Busca larga', minFactor: 0.6, countFraction: 0.5, pool: 'strong', confidence: 'média' };
+
 /** Confiança final: a do nível, rebaixada um passo se houver menos de 3 anúncios (amostra pequena). */
 export function confidenceFor(level: number, listings: number): Confidence {
   const base = LEVELS[Math.min(Math.max(level, 0), LEVELS.length - 1)].confidence;
@@ -58,6 +64,8 @@ export interface BuiltQuery {
   skipped: string[];
   level: number;
   levelName: string;
+  /** Texto curto do nível para o overlay ("nível 2/6 · Amplo" ou "busca larga"). */
+  label: string;
   confidence: Confidence;
   note?: string;
   /** Explicação curta do que o nível exige, para o overlay. */
@@ -79,9 +87,9 @@ function pick<T extends { text: string; tier?: number }>(mods: T[], lvl: RelaxLe
  * Monta a busca "itens parecidos" no nível de relaxamento dado: mesmo tipo-base (ou categoria),
  * mods ponderados por importância, valores mínimos folgados e grupo count com fração dos mods.
  */
-export function buildTradeQuery(gear: ParsedGear, catalog: StatCatalog, level = 0): BuildResult {
-  const lvl = LEVELS[Math.min(Math.max(level, 0), LEVELS.length - 1)];
-  const lvlIdx = LEVELS.indexOf(lvl);
+export function buildTradeQuery(gear: ParsedGear, catalog: StatCatalog, level: number | RelaxLevel = 0): BuildResult {
+  const lvl = typeof level === 'object' ? level : LEVELS[Math.min(Math.max(level, 0), LEVELS.length - 1)];
+  const lvlIdx = LEVELS.indexOf(lvl); // -1 para a busca larga
   const filters: { id: string; value?: { min: number }; disabled: false }[] = [];
   const used: string[] = [];
   const skipped: string[] = [];
@@ -139,6 +147,7 @@ export function buildTradeQuery(gear: ParsedGear, catalog: StatCatalog, level = 
       skipped,
       level: lvlIdx,
       levelName: lvl.name,
+      label: lvlIdx >= 0 ? `nível ${lvlIdx + 1}/${LEVELS.length} · ${lvl.name}` : lvl.name.toLowerCase(),
       confidence: lvl.confidence,
       levelDetail: filters.length
         ? `≥${countMin} de ${filters.length} mods, mín. ${Math.round(lvl.minFactor * 100)}%`

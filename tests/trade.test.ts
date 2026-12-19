@@ -6,6 +6,7 @@ import { RateLimiter, TradeClient, TradeRateLimitError, parseRules, parseStates,
 import { GearPricer } from '../src/core/trade-lookup';
 import { median, summarize } from '../src/core/trade-price';
 import { buildTradeQuery } from '../src/core/trade-query';
+import { isBetter, scoreListing, scoringMods } from '../src/core/trade-similarity';
 import { StatCatalog, normalizeModText } from '../src/core/trade-stats';
 import * as f from './fixtures/items';
 
@@ -244,104 +245,161 @@ describe('GearPricer: catálogo inválido e diagnóstico', () => {
   });
 });
 
-describe('cascata automática (uma tecla percorre os níveis até achar anúncios)', () => {
+describe('preço rápido + refinamento em segundo plano', () => {
   const ninjaFetch = async (url: string) =>
     JSON.parse(readFileSync(`tests/fixtures/ninja/exchange-${new URL(url).searchParams.get('type')}.json`, 'utf8'));
-  const EMPTY = { id: 'e', total: 0, result: [] as string[] };
 
-  /** `searchAt(n)` devolve a resposta da n-ésima busca (1-based); `headers` vai em toda resposta de busca. */
-  function setup(searchAt: (n: number) => unknown, opts: { headers?: Record<string, string>; status?: number; store?: any } = {}) {
+  // Anúncios do anel raro (Life 73 / Cold 31 / Fire 22 / Adds 5-9): GOOD tem tudo, POOR só um pouco de vida.
+  const GOOD = ['+80 to maximum Life', '+33% to Cold Resistance', '+25% to Fire Resistance', 'Adds 6 to 10 Physical Damage to Attacks'];
+  const NEARLY = ['+75 to maximum Life', '+30% to Cold Resistance', '+22% to Fire Resistance'];
+  const POOR = ['+40 to maximum Life'];
+  type Spec = { mods?: string[]; price: number; currency?: string };
+  const L = (mods: string[] | undefined, price: number): Spec => ({ mods, price });
+  const EMPTY: Spec[] = [];
+
+  /** `results[n]` = anúncios devolvidos pela (n+1)-ésima busca (a última se faltar). */
+  function setup(results: Spec[][], opts: { headers?: Record<string, string>; status?: number; store?: any } = {}) {
     let searches = 0;
-    const calls: string[] = [];
+    let current: Spec[] = [];
     const http: Http = async (req) => {
-      calls.push(req.method);
       if (req.url.endsWith('/data/stats')) return { status: 200, headers: {}, json: jf('stats') };
       if (req.url.includes('/search/')) {
+        current = results[Math.min(searches, results.length - 1)];
         searches++;
-        return { status: opts.status ?? 200, headers: { ...(opts.headers ?? {}), ...(opts.status === 429 ? { 'retry-after': '30' } : {}) }, json: searchAt(searches) };
+        const headers = { ...(opts.headers ?? {}), ...(opts.status === 429 ? { 'retry-after': '30' } : {}) };
+        return { status: opts.status ?? 200, headers, json: { id: `s${searches}`, total: current.length * 5, result: current.map((_, i) => `h${i}`) } };
       }
-      return { status: 200, headers: {}, json: jf('fetch') };
+      return {
+        status: 200, headers: {},
+        json: { result: current.map((c, i) => ({ id: `h${i}`, listing: { price: { amount: c.price, currency: c.currency ?? 'exalted' }, account: { name: 'x' } }, item: c.mods ? { explicitMods: c.mods } : {} })) },
+      };
     };
-    const trade = new TradeClient({
-      http, league: 'L', store: opts.store,
-      limiter: new RateLimiter(async () => {}, () => 0, 0),
-    });
+    const trade = new TradeClient({ http, league: 'L', store: opts.store, limiter: new RateLimiter(async () => {}, () => 0, 0) });
     const pricer = new GearPricer(trade, new NinjaPrices({ league: 'L', ttlMs: 1e6, fetchJson: ninjaFetch }));
-    return { pricer, trade, searches: () => searches, calls };
+    return { pricer, searches: () => searches };
   }
+  const conf = (v: { rows: { label: string; value: string }[] }) => v.rows.find((r) => r.label === 'Confiança')!.value;
+  const run = async (t: ReturnType<typeof setup>, token = { cancelled: false }) => {
+    const updates: any[] = [];
+    const final = await t.pricer.price(gear(f.rareRing), { token, onUpdate: (v) => updates.push(v) });
+    return { final, updates };
+  };
 
-  it('acha no primeiro nível: uma busca, sem texto de "buscas"', async () => {
-    const t = setup(() => jf('search'));
-    const view = await t.pricer.price(gear(f.rareRing));
-    expect(view.kind).toBe('price');
+  it('busca larga com 3+ anúncios muito parecidos: confiança alta, uma busca só, sem refinar', async () => {
+    const t = setup([[L(GOOD, 2), L(NEARLY, 3), L(NEARLY, 5)]]);
+    const { final, updates } = await run(t);
     expect(t.searches()).toBe(1);
-    expect(view.footer).toContain('nível 1/6');
-    expect(view.footer).not.toMatch(/\d+ buscas/);
-    expect(view.rows.find((r) => r.label === 'Confiança')!.value).toBe('Alta');
+    expect(conf(final)).toBe('Alta');
+    expect(final.footer).toContain('busca larga');
+    expect(final.footer).toContain('3 parecidos de 3 anúncios');
+    expect(updates.map((u) => u.kind)).toEqual(['info', 'price']); // andamento, depois o preço
+    expect(updates[1].footer).not.toContain('⟳');
   });
 
-  it('sem anúncios nos 2 primeiros níveis: relaxa sozinho, mostra o andamento e rebaixa a confiança', async () => {
-    const t = setup((n) => (n < 3 ? EMPTY : jf('search')));
-    const progress: string[] = [];
-    const view = await t.pricer.price(gear(f.rareRing), (v) => progress.push(v.footer));
+  it('mostra o preço na hora com "buscando mais parecidos…" e atualiza quando o nível estrito acha melhor', async () => {
+    const t = setup([[L(GOOD, 2), L(POOR, 1), L(POOR, 1)], [L(GOOD, 4), L(NEARLY, 5), L(NEARLY, 6)]]);
+    const { final, updates } = await run(t);
+    expect(t.searches()).toBe(2);
+    const prices = updates.filter((u) => u.kind === 'price');
+    expect(prices[0].footer).toContain('⟳ buscando mais parecidos…');
+    expect(conf(prices[0])).toBe('Média');
+    expect(prices[0].subtitle).toContain('⟳');
+    expect(conf(prices[prices.length - 1])).toBe('Alta');
+    expect(final.footer).toContain('nível 1/6 · Parecido');
+    expect(final.footer).not.toContain('⟳');
+    expect(final.rows[0].value).toContain('div'); // mediana dos 3 parecidos
+  });
+
+  it('se o refinamento não acha nada melhor, mantém o resultado da busca larga', async () => {
+    const t = setup([[L(GOOD, 2), L(POOR, 1), L(POOR, 1)], EMPTY]);
+    const { final } = await run(t);
+    expect(t.searches()).toBe(3); // larga + níveis 1 e 2
+    expect(conf(final)).toBe('Média');
+    expect(final.footer).toContain('busca larga');
+    expect(final.footer).not.toContain('⟳');
+  });
+
+  it('busca larga vazia: relaxa (top 3, estimativa, piso) até achar algo, sem refinar', async () => {
+    // o nível 4 (top 3) geraria a mesma busca da larga neste item, então é pulado
+    const t = setup([EMPTY, EMPTY, [L(POOR, 1)]]);
+    const { final, updates } = await run(t);
     expect(t.searches()).toBe(3);
-    expect(progress).toHaveLength(3);
-    expect(progress.map((p) => /nível (\d)\/6/.exec(p)![1])).toEqual(['1', '2', '3']);
-    expect(view.footer).toContain('nível 3/6');
-    expect(view.footer).toContain('3 buscas');
-    expect(view.rows.find((r) => r.label === 'Confiança')!.value).toBe('Média');
+    expect(final.footer).toContain('nível 6/6 · Piso');
+    expect(conf(final)).toMatch(/^Baixa · só o piso da base/);
+    expect(updates.filter((u) => u.kind === 'info')).toHaveLength(3);
   });
 
-  it('achando só no piso da base: confiança baixa, marcada como piso', async () => {
-    const t = setup((n) => (n < 6 ? EMPTY : jf('search')));
-    const view = await t.pricer.price(gear(f.rareRing));
-    expect(t.searches()).toBe(6);
-    expect(view.rows.find((r) => r.label === 'Confiança')!.value).toMatch(/^Baixa · só o piso da base/);
+  it('nenhuma busca acha: "sem preço", não inventa', async () => {
+    const t = setup([EMPTY]);
+    const { final } = await run(t);
+    expect(final.kind).toBe('error');
+    expect(final.footer).toMatch(/Sem preço: 3 buscas sem anúncios/);
   });
 
-  it('nenhum nível acha: mensagem de sem preço (não inventa)', async () => {
-    const t = setup(() => EMPTY);
-    const view = await t.pricer.price(gear(f.rareRing));
-    expect(view.kind).toBe('error');
-    expect(view.footer).toMatch(/Sem preço: 6 buscas sem anúncios/);
+  it('anúncios sem mods (formato desconhecido): confiança vem do nível da busca', async () => {
+    const t = setup([[L(undefined, 2), L(undefined, 3), L(undefined, 5)]]);
+    const { final, updates } = await run(t);
+    expect(conf(updates.find((u) => u.kind === 'price'))).toBe('Média'); // "busca larga" = média
+    expect(t.searches()).toBe(2); // refina: o nível 1 com 3+ anúncios sobe para alta
+    expect(conf(final)).toBe('Alta');
+    expect(final.footer).toContain('3 de 15 anúncios');
   });
 
-  it('pula níveis que gerariam exatamente a mesma busca', async () => {
-    const g = { ...gear(f.rareRing), mods: [{ text: 'Adds 5 to 9 Physical Damage to Attacks', section: 'explicit' as const, values: [5, 9] }] };
-    const t = setup(() => EMPTY);
-    await t.pricer.price(g);
-    expect(t.searches()).toBe(2); // a busca com o mod (níveis 1–5 idênticos) + o piso
-  });
-
-  it('para a cascata quando o limite do trade está perto (não fica esperando)', async () => {
+  it('para de refinar quando o limite do trade está perto e mantém o preço já mostrado', async () => {
     const near = { 'x-rate-limit-ip': '5:5:60', 'x-rate-limit-ip-state': '5:5:0' };
-    const t = setup(() => EMPTY, { headers: near });
-    const view = await t.pricer.price(gear(f.rareRing));
+    const t = setup([[L(GOOD, 2), L(POOR, 1), L(POOR, 1)]], { headers: near });
+    const { final } = await run(t);
     expect(t.searches()).toBe(1);
-    expect(view.kind).toBe('error');
-    expect(view.footer).toMatch(/Limite do trade próximo: parei no nível 1\/6/);
+    expect(final.kind).toBe('price');
+    expect(conf(final)).toBe('Média');
   });
 
-  it('429 interrompe com a mensagem do tempo de espera', async () => {
-    const t = setup(() => EMPTY, { status: 429 });
-    const view = await t.pricer.price(gear(f.rareRing));
-    expect(view.footer).toContain('30s');
+  it('um novo atalho cancela o refinamento em andamento', async () => {
+    const t = setup([[L(GOOD, 2), L(POOR, 1), L(POOR, 1)]]);
+    const token = { cancelled: false };
+    const updates: any[] = [];
+    await t.pricer.price(gear(f.rareRing), { token, onUpdate: (v) => { updates.push(v); if (v.kind === 'price') token.cancelled = true; } });
     expect(t.searches()).toBe(1);
   });
 
-  it('cache local: repetir o mesmo item não refaz nenhuma busca, nem depois de reiniciar (disco)', async () => {
+  it('429 interrompe com o tempo de espera', async () => {
+    const t = setup([EMPTY], { status: 429 });
+    const { final } = await run(t);
+    expect(final.footer).toContain('30s');
+    expect(t.searches()).toBe(1);
+  });
+
+  it('cache local: repetir o item não refaz busca, nem depois de reiniciar (disco)', async () => {
     let saved: any = {};
     const store = { load: () => saved, save: (e: any) => void (saved = JSON.parse(JSON.stringify(e))) };
-    const t1 = setup((n) => (n < 2 ? EMPTY : jf('search')), { store });
-    const v1 = await t1.pricer.price(gear(f.rareRing));
-    expect(t1.searches()).toBe(2);
-    expect(Object.keys(saved)).toHaveLength(2);
-    await t1.pricer.price(gear(f.rareRing)); // mesmo processo
-    expect(t1.searches()).toBe(2);
-    const t2 = setup(() => { throw new Error('não deveria buscar'); }, { store }); // "reinício"
-    const v2 = await t2.pricer.price(gear(f.rareRing));
+    const t1 = setup([[L(GOOD, 2), L(NEARLY, 3), L(NEARLY, 5)]], { store });
+    const r1 = await run(t1);
+    await run(t1);
+    expect(t1.searches()).toBe(1);
+    const t2 = setup([EMPTY], { store });
+    const r2 = await run(t2);
     expect(t2.searches()).toBe(0);
-    expect(v2.rows).toEqual(v1.rows);
+    expect(r2.final.rows).toEqual(r1.final.rows);
+  });
+});
+
+describe('pontuação local de semelhança', () => {
+  const catalog = StatCatalog.fromResponse(jf('stats'));
+  const ours = scoringMods(gear(f.rareRing), catalog);
+  it('só usa mods que o trade reconhece; principais pesam 3', () => {
+    expect(ours.map((m) => m.weight)).toEqual([3, 3, 3, 1]); // life, cold, fire, adds (o "Mystery" fica de fora)
+  });
+  it('1 para anúncio completo; parcial para valor menor; 0 sem os mods', () => {
+    expect(scoreListing(ours, ['+80 to maximum Life', '+33% to Cold Resistance', '+25% to Fire Resistance', 'Adds 6 to 10 Physical Damage to Attacks'])).toBe(1);
+    expect(scoreListing(ours, ['+80 to maximum Life', '+33% to Cold Resistance', '+25% to Fire Resistance'])).toBeCloseTo(0.9);
+    expect(scoreListing(ours, ['+50 to maximum Life'])).toBeCloseTo(0.4 * 3 / 10); // 50/73 = 0,68 -> 0,4
+    expect(scoreListing(ours, ['algo sem relação'])).toBe(0);
+  });
+  it('isBetter: mais confiança ganha; empate decide por anúncios parecidos', () => {
+    const mk = (confidence: any, similar: number) => ({ confidence, similar }) as any;
+    expect(isBetter(mk('alta', 3), mk('média', 5))).toBe(true);
+    expect(isBetter(mk('média', 2), mk('média', 1))).toBe(true);
+    expect(isBetter(mk('baixa', 9), mk('média', 0))).toBe(false);
   });
 });
 

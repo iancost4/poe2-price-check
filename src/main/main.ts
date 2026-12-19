@@ -23,6 +23,8 @@ let tray: Tray | null = null;
 let hideTimer: NodeJS.Timeout | undefined;
 let busy = false;
 let lastRawText = '';
+// Refinamento em segundo plano do preço de raros/mágicos; um novo atalho cancela o anterior.
+let refineToken = { cancelled: false };
 
 function diskStore(dir: string): DiskStore {
   mkdirSync(dir, { recursive: true });
@@ -197,6 +199,7 @@ app.whenReady().then(() => {
   const onHotkey = async () => {
     if (busy) return;
     busy = true;
+    refineToken.cancelled = true;
     try {
       const text = await captureItemText({
         clipboard,
@@ -213,7 +216,26 @@ app.whenReady().then(() => {
         // v2: raros/mágicos/normais -> busca no trade oficial (1 busca por pressão de tecla).
         const gear = parseGear(text);
         if (gear.ok) {
-          showView(await gearPricer.price(gear.gear, (v) => showView(v, 30)), config.overlaySeconds);
+          // Mostra o primeiro preço assim que chegar e deixa o refinamento correr em segundo plano.
+          const token = { cancelled: false };
+          refineToken = token;
+          let release!: () => void;
+          const firstShown = new Promise<void>((r) => (release = r));
+          void gearPricer
+            .price(gear.gear, {
+              token,
+              onUpdate: (v) => {
+                if (token.cancelled) return;
+                showView(v, 30);
+                if (v.kind !== 'info') release(); // já há resposta (preço ou erro): libera o atalho
+              },
+            })
+            .then((final) => {
+              if (!token.cancelled) showView(final, config.overlaySeconds);
+            })
+            .catch((err) => showView(errorView('Erro', String(err instanceof Error ? err.message : err)), 5))
+            .finally(release);
+          await firstShown;
           return;
         }
       }

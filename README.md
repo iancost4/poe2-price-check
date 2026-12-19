@@ -13,7 +13,7 @@ Passe o mouse sobre um item no jogo, aperte o atalho e uma janelinha sempre-no-t
 
 Respeita as regras da GGG para ferramentas de terceiros: **não lê a memória do jogo**, não injeta nada
 no processo e envia **um único `Ctrl+C` por pressão de tecla**. Na v2, para itens raros/mágicos, essa mesma pressão pode
-disparar até 6 buscas em série no trade oficial (cascata automática, com limite e pausa — veja "Regras e limites do trade").
+disparar até 6 buscas em série no trade oficial (uma larga + refinamentos, com limite e pausa — veja "Regras e limites do trade").
 Pressões repetidas enquanto uma consulta está em andamento são ignoradas.
 
 ## O que a v1 suporta (poe.ninja)
@@ -41,8 +41,17 @@ Como a busca é montada:
 - grupo `count` do trade: o anúncio precisa ter uma fração dos mods, cada um com valor mínimo folgado;
 - mods que o trade não reconhece são ignorados.
 
-**Cascata automática:** uma pressão do atalho percorre os níveis abaixo, do mais exato ao mais amplo, **até achar
-anúncios** — o overlay mostra o nível em andamento e, no fim, em qual nível o preço foi achado.
+**Resposta rápida + refinamento em segundo plano:**
+
+1. **Uma busca larga** (tipo-base/categoria + só os mods principais, mínimos folgados) e o preço aparece na hora.
+   Os anúncios recebidos são **pontuados localmente** por semelhança com o seu item (quanto dos mods que importam
+   cada um tem, e com que valor) e daí saem o preço e a **confiança**: *alta* = 3+ anúncios muito parecidos,
+   *média* = pelo menos 1 muito parecido ou 3+ razoáveis, *baixa* = o resto.
+2. Se a confiança não é alta, o overlay mostra **"⟳ buscando mais parecidos…"** e o app tenta, em segundo plano,
+   os níveis 1 e 2 da tabela abaixo (mais estritos); se vier um resultado melhor, preço e confiança são atualizados.
+   Apertar o atalho de novo cancela o refinamento em andamento.
+3. Se a busca larga não achar nada, o app relaxa (níveis 4, 5 e o piso da base) até achar algo. Se nada achar,
+   diz que não há preço (não inventa valor).
 
 | Nível | Mods usados | Valor mínimo | Presentes | Confiança |
 | --- | --- | --- | --- | --- |
@@ -53,14 +62,15 @@ anúncios** — o overlay mostra o nível em andamento e, no fim, em qual nível
 | 5 · Estimativa | só o melhor mod | 50% | 1 de 1 | baixa · estimativa |
 | 6 · Piso | nenhum (só o tipo-base) | — | — | baixa · só o piso da base |
 
-A **confiança** aparece junto do preço; com menos de 3 anúncios ela cai um passo. O nível 6 mostra só o preço mais baixo
+Os níveis da tabela são os usados no refinamento (1–2) e no relaxamento (4–6). O nível 6 mostra só o preço mais baixo
 da base, ignorando os mods — é um piso, não uma avaliação do item. Se nem ele achar anúncios, o overlay diz que não há
 preço (o app não inventa valor).
 
-Regras e limites do trade: as buscas da cascata são feitas **em série**, espaçadas (≥ 1,1 s), respeitam os
+Regras e limites do trade: as buscas são feitas **em série**, espaçadas (≥ 1,1 s), respeitam os
 cabeçalhos `X-Rate-Limit-*` (sempre sobra 1 de margem) e o `Retry-After` de erros 429. **Se o limite estiver perto
-(espera > 4 s), a cascata para** e o overlay diz em quanto tempo tentar de novo. Níveis que gerariam a mesma busca do
-anterior são pulados. No máximo 6 buscas (+1 consulta dos anúncios) por pressão de tecla.
+(espera > 4 s), o refinamento para** (o preço já mostrado continua na tela; se ainda não havia preço, o overlay diz em
+quanto tempo tentar de novo). Buscas idênticas às já feitas são puladas. No máximo 6 buscas (+1 consulta dos anúncios) por
+pressão de tecla.
 
 **Cache local** (memória + disco, em `%APPDATA%\poe2-price-check\cache\trade-searches.json`): buscas idênticas não
 são refeitas por `tradeCacheMinutes` (padrão 10 min), mesmo depois de reiniciar o app — apertar o atalho de novo no mesmo
