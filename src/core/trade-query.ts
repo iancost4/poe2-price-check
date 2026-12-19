@@ -13,8 +13,8 @@ const CATEGORY_BY_CLASS: Record<string, string> = {
 };
 
 /**
- * Níveis de relaxamento da busca de itens parecidos. Cada nível é UMA busca; passar ao próximo
- * exige uma nova pressão do atalho (uma ação por tecla). Do mais exato ao mais amplo.
+ * Níveis de relaxamento da busca de itens parecidos, do mais exato ao mais amplo. A busca
+ * percorre os níveis em sequência (GearPricer) até achar anúncios.
  */
 export interface RelaxLevel {
   name: string;
@@ -23,11 +23,13 @@ export interface RelaxLevel {
   /** Fração dos mods que precisam estar presentes (grupo count). */
   countFraction: number;
   /** Quais mods entram: todos exceto fracos, só os principais, ou os N melhores. */
-  pool: 'all' | 'strong' | 'top';
+  pool: 'all' | 'strong' | 'top' | 'none';
   /** Limite de mods no nível "top". */
   top?: number;
   /** Confiança do preço encontrado neste nível. */
   confidence: Confidence;
+  /** Observação mostrada junto da confiança (ex.: "estimativa"). */
+  note?: string;
 }
 
 export type Confidence = 'alta' | 'média' | 'baixa';
@@ -37,7 +39,8 @@ export const LEVELS: RelaxLevel[] = [
   { name: 'Amplo', minFactor: 0.75, countFraction: 0.5, pool: 'all', confidence: 'média' },
   { name: 'Só mods principais', minFactor: 0.7, countFraction: 0.5, pool: 'strong', confidence: 'média' },
   { name: 'Base + 3 melhores mods', minFactor: 0.6, countFraction: 0.66, pool: 'top', top: 3, confidence: 'baixa' },
-  { name: 'Estimativa: base + 1 mod principal', minFactor: 0.5, countFraction: 1, pool: 'top', top: 1, confidence: 'baixa' },
+  { name: 'Estimativa: base + 1 mod principal', minFactor: 0.5, countFraction: 1, pool: 'top', top: 1, confidence: 'baixa', note: 'estimativa' },
+  { name: 'Piso: só o tipo-base', minFactor: 0, countFraction: 0, pool: 'none', confidence: 'baixa', note: 'só o piso da base, ignora os mods' },
 ];
 
 /** Confiança final: a do nível, rebaixada um passo se houver menos de 3 anúncios (amostra pequena). */
@@ -45,10 +48,6 @@ export function confidenceFor(level: number, listings: number): Confidence {
   const base = LEVELS[Math.min(Math.max(level, 0), LEVELS.length - 1)].confidence;
   if (listings >= 3) return base;
   return base === 'alta' ? 'média' : 'baixa';
-}
-
-export function nextLevel(level: number): number {
-  return (level + 1) % LEVELS.length;
 }
 
 export interface BuiltQuery {
@@ -60,6 +59,7 @@ export interface BuiltQuery {
   level: number;
   levelName: string;
   confidence: Confidence;
+  note?: string;
   /** Explicação curta do que o nível exige, para o overlay. */
   levelDetail: string;
 }
@@ -87,7 +87,7 @@ export function buildTradeQuery(gear: ParsedGear, catalog: StatCatalog, level = 
   const skipped: string[] = [];
 
   const searchable = gear.mods.filter((m) => SEARCHABLE_SECTIONS.includes(m.section));
-  const ranked = pick(searchable, lvl); // já em ordem de importância
+  const ranked = lvl.pool === 'none' ? [] : pick(searchable, lvl); // já em ordem de importância
   const chosen = new Set(ranked);
   for (const mod of searchable) if (!chosen.has(mod)) skipped.push(mod.text);
   for (const mod of ranked) {
@@ -109,7 +109,7 @@ export function buildTradeQuery(gear: ParsedGear, catalog: StatCatalog, level = 
 
   const waystone = /^waystones?$/i.test(gear.itemClass);
   // Waystones valem sobretudo pelo tier: a busca por tier funciona mesmo sem mods reconhecidos.
-  if (!filters.length && !(waystone && gear.tier)) {
+  if (!filters.length && lvl.pool !== 'none' && !(waystone && gear.tier)) {
     return { ok: false, message: 'Nenhum mod do item foi reconhecido no trade.' };
   }
 
@@ -140,7 +140,10 @@ export function buildTradeQuery(gear: ParsedGear, catalog: StatCatalog, level = 
       level: lvlIdx,
       levelName: lvl.name,
       confidence: lvl.confidence,
-      levelDetail: `≥${countMin} de ${filters.length} mods, mín. ${Math.round(lvl.minFactor * 100)}%`,
+      levelDetail: filters.length
+        ? `≥${countMin} de ${filters.length} mods, mín. ${Math.round(lvl.minFactor * 100)}%`
+        : 'sem filtro de mods',
+      note: lvl.note,
     },
   };
 }

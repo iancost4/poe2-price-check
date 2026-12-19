@@ -65,7 +65,7 @@ export type LookupResult =
 
 /** O que o renderer precisa para desenhar o overlay. */
 export interface OverlayView {
-  kind: 'price' | 'error';
+  kind: 'price' | 'error' | 'info';
   title: string;
   subtitle: string;
   rows: { label: string; value: string; main?: boolean }[];

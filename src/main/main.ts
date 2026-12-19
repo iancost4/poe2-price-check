@@ -6,8 +6,7 @@ import { buildView } from '../core/format';
 import { NinjaPrices, type DiskStore } from '../core/ninja';
 import { parseGear } from '../core/gear';
 import { parseItem } from '../core/parser';
-import { nextLevel } from '../core/trade-query';
-import { RateLimiter, TradeClient, type Http } from '../core/trade-client';
+import { RateLimiter, TradeClient, type Http, type SearchStore } from '../core/trade-client';
 import { GearPricer } from '../core/trade-lookup';
 import type { OverlayView } from '../core/types';
 import { loadConfig } from './config';
@@ -24,9 +23,6 @@ let tray: Tray | null = null;
 let hideTimer: NodeJS.Timeout | undefined;
 let busy = false;
 let lastRawText = '';
-// Relaxamento da busca: apertar o atalho de novo sobre o MESMO item avança um nível (1 busca por tecla).
-let relax = { key: '', level: 0, at: 0 };
-const RELAX_WINDOW_MS = 120_000;
 
 function diskStore(dir: string): DiskStore {
   mkdirSync(dir, { recursive: true });
@@ -42,6 +38,26 @@ function diskStore(dir: string): DiskStore {
     write: (key, value) => {
       try {
         writeFileSync(file(key), JSON.stringify(value));
+      } catch {
+        /* cache em disco é opcional */
+      }
+    },
+  };
+}
+
+/** Cache local (disco) das buscas do trade: o mesmo item/consulta não repete a busca. */
+function searchStore(file: string): SearchStore {
+  return {
+    load: () => {
+      try {
+        return JSON.parse(readFileSync(file, 'utf8'));
+      } catch {
+        return {};
+      }
+    },
+    save: (entries) => {
+      try {
+        writeFileSync(file, JSON.stringify(entries));
       } catch {
         /* cache em disco é opcional */
       }
@@ -140,7 +156,13 @@ app.whenReady().then(() => {
   };
   const statsFile = join(userData, 'cache', 'trade-stats.json');
   const gearPricer = new GearPricer(
-    new TradeClient({ http, league: config.league, limiter: new RateLimiter(sleep) }),
+    new TradeClient({
+      http,
+      league: config.league,
+      limiter: new RateLimiter(sleep),
+      cacheMs: config.tradeCacheMinutes * 60_000,
+      store: searchStore(join(userData, 'cache', 'trade-searches.json')),
+    }),
     prices,
     {
       read: () => {
@@ -191,11 +213,7 @@ app.whenReady().then(() => {
         // v2: raros/mágicos/normais -> busca no trade oficial (1 busca por pressão de tecla).
         const gear = parseGear(text);
         if (gear.ok) {
-          showView(errorView(gear.gear.name, 'Consultando o trade oficial…'), 15);
-          const sameItem = relax.key === text && Date.now() - relax.at < RELAX_WINDOW_MS;
-          const level = sameItem ? nextLevel(relax.level) : 0;
-          relax = { key: text, level, at: Date.now() };
-          showView(await gearPricer.price(gear.gear, level), config.overlaySeconds);
+          showView(await gearPricer.price(gear.gear, (v) => showView(v, 30)), config.overlaySeconds);
           return;
         }
       }

@@ -152,7 +152,7 @@ describe('GearPricer', () => {
     const view = await pricer.price(gear(f.rareRing));
     expect(view.kind).toBe('price');
     expect(view.rows.map((r) => r.label)).toEqual(['Mediana', 'Menor', 'Maior', 'Confiança']);
-    expect(view.footer).toContain('nível 1/5');
+    expect(view.footer).toContain('nível 1/6');
     expect(view.rows.find((r) => r.label === 'Confiança')!.value).toBe('Alta'); // nível 1 com 3 anúncios válidos
     expect(calls.filter((c) => c.url.endsWith('/data/stats'))).toHaveLength(1);
     await new GearPricer(trade, ninja, store).price(gear(f.rareRing));
@@ -244,28 +244,118 @@ describe('GearPricer: catálogo inválido e diagnóstico', () => {
   });
 });
 
-describe('níveis no overlay', () => {
+describe('cascata automática (uma tecla percorre os níveis até achar anúncios)', () => {
   const ninjaFetch = async (url: string) =>
     JSON.parse(readFileSync(`tests/fixtures/ninja/exchange-${new URL(url).searchParams.get('type')}.json`, 'utf8'));
-  const setup = (searchJson: unknown) => {
-    const { http } = fakeHttp();
-    const wrapped: Http = async (req) => (req.url.includes('/search/') ? { status: 200, headers: {}, json: searchJson } : http(req));
-    const trade = new TradeClient({ http: wrapped, league: 'L', limiter: new RateLimiter(async () => {}, Date.now, 0) });
-    return new GearPricer(trade, new NinjaPrices({ league: 'L', ttlMs: 1e6, fetchJson: ninjaFetch }));
-  };
-  it('sem anúncios: mostra o nível e orienta a apertar de novo', async () => {
-    const view = await setup({ id: '', total: 0, result: [] }).price(gear(f.rareRing), 0);
-    expect(view.kind).toBe('error');
-    expect(view.footer).toMatch(/Nenhum anúncio — nível 1\/5 · Parecido/);
-    expect(view.footer).toContain('Aperte o atalho de novo para relaxar a busca');
-  });
-  it('estimativa: marcada como baixa; sem anúncios nem aí, diz que não há estimativa', async () => {
-    const view = await setup(jf('search')).price(gear(f.rareRing), 4);
+  const EMPTY = { id: 'e', total: 0, result: [] as string[] };
+
+  /** `searchAt(n)` devolve a resposta da n-ésima busca (1-based); `headers` vai em toda resposta de busca. */
+  function setup(searchAt: (n: number) => unknown, opts: { headers?: Record<string, string>; status?: number; store?: any } = {}) {
+    let searches = 0;
+    const calls: string[] = [];
+    const http: Http = async (req) => {
+      calls.push(req.method);
+      if (req.url.endsWith('/data/stats')) return { status: 200, headers: {}, json: jf('stats') };
+      if (req.url.includes('/search/')) {
+        searches++;
+        return { status: opts.status ?? 200, headers: { ...(opts.headers ?? {}), ...(opts.status === 429 ? { 'retry-after': '30' } : {}) }, json: searchAt(searches) };
+      }
+      return { status: 200, headers: {}, json: jf('fetch') };
+    };
+    const trade = new TradeClient({
+      http, league: 'L', store: opts.store,
+      limiter: new RateLimiter(async () => {}, () => 0, 0),
+    });
+    const pricer = new GearPricer(trade, new NinjaPrices({ league: 'L', ttlMs: 1e6, fetchJson: ninjaFetch }));
+    return { pricer, trade, searches: () => searches, calls };
+  }
+
+  it('acha no primeiro nível: uma busca, sem texto de "buscas"', async () => {
+    const t = setup(() => jf('search'));
+    const view = await t.pricer.price(gear(f.rareRing));
     expect(view.kind).toBe('price');
-    expect(view.footer).toContain('nível 5/5 · Estimativa');
-    expect(view.footer).toContain('voltar ao nível mais exato');
-    expect(view.rows.find((r) => r.label === 'Confiança')!.value).toBe('Baixa · estimativa');
-    const none = await setup({ id: '', total: 0, result: [] }).price(gear(f.rareRing), 4);
-    expect(none.footer).toContain('Sem estimativa');
+    expect(t.searches()).toBe(1);
+    expect(view.footer).toContain('nível 1/6');
+    expect(view.footer).not.toMatch(/\d+ buscas/);
+    expect(view.rows.find((r) => r.label === 'Confiança')!.value).toBe('Alta');
+  });
+
+  it('sem anúncios nos 2 primeiros níveis: relaxa sozinho, mostra o andamento e rebaixa a confiança', async () => {
+    const t = setup((n) => (n < 3 ? EMPTY : jf('search')));
+    const progress: string[] = [];
+    const view = await t.pricer.price(gear(f.rareRing), (v) => progress.push(v.footer));
+    expect(t.searches()).toBe(3);
+    expect(progress).toHaveLength(3);
+    expect(progress.map((p) => /nível (\d)\/6/.exec(p)![1])).toEqual(['1', '2', '3']);
+    expect(view.footer).toContain('nível 3/6');
+    expect(view.footer).toContain('3 buscas');
+    expect(view.rows.find((r) => r.label === 'Confiança')!.value).toBe('Média');
+  });
+
+  it('achando só no piso da base: confiança baixa, marcada como piso', async () => {
+    const t = setup((n) => (n < 6 ? EMPTY : jf('search')));
+    const view = await t.pricer.price(gear(f.rareRing));
+    expect(t.searches()).toBe(6);
+    expect(view.rows.find((r) => r.label === 'Confiança')!.value).toMatch(/^Baixa · só o piso da base/);
+  });
+
+  it('nenhum nível acha: mensagem de sem preço (não inventa)', async () => {
+    const t = setup(() => EMPTY);
+    const view = await t.pricer.price(gear(f.rareRing));
+    expect(view.kind).toBe('error');
+    expect(view.footer).toMatch(/Sem preço: 6 buscas sem anúncios/);
+  });
+
+  it('pula níveis que gerariam exatamente a mesma busca', async () => {
+    const g = { ...gear(f.rareRing), mods: [{ text: 'Adds 5 to 9 Physical Damage to Attacks', section: 'explicit' as const, values: [5, 9] }] };
+    const t = setup(() => EMPTY);
+    await t.pricer.price(g);
+    expect(t.searches()).toBe(2); // a busca com o mod (níveis 1–5 idênticos) + o piso
+  });
+
+  it('para a cascata quando o limite do trade está perto (não fica esperando)', async () => {
+    const near = { 'x-rate-limit-ip': '5:5:60', 'x-rate-limit-ip-state': '5:5:0' };
+    const t = setup(() => EMPTY, { headers: near });
+    const view = await t.pricer.price(gear(f.rareRing));
+    expect(t.searches()).toBe(1);
+    expect(view.kind).toBe('error');
+    expect(view.footer).toMatch(/Limite do trade próximo: parei no nível 1\/6/);
+  });
+
+  it('429 interrompe com a mensagem do tempo de espera', async () => {
+    const t = setup(() => EMPTY, { status: 429 });
+    const view = await t.pricer.price(gear(f.rareRing));
+    expect(view.footer).toContain('30s');
+    expect(t.searches()).toBe(1);
+  });
+
+  it('cache local: repetir o mesmo item não refaz nenhuma busca, nem depois de reiniciar (disco)', async () => {
+    let saved: any = {};
+    const store = { load: () => saved, save: (e: any) => void (saved = JSON.parse(JSON.stringify(e))) };
+    const t1 = setup((n) => (n < 2 ? EMPTY : jf('search')), { store });
+    const v1 = await t1.pricer.price(gear(f.rareRing));
+    expect(t1.searches()).toBe(2);
+    expect(Object.keys(saved)).toHaveLength(2);
+    await t1.pricer.price(gear(f.rareRing)); // mesmo processo
+    expect(t1.searches()).toBe(2);
+    const t2 = setup(() => { throw new Error('não deveria buscar'); }, { store }); // "reinício"
+    const v2 = await t2.pricer.price(gear(f.rareRing));
+    expect(t2.searches()).toBe(0);
+    expect(v2.rows).toEqual(v1.rows);
+  });
+});
+
+describe('cache de buscas do trade (TTL)', () => {
+  it('expira depois do TTL e refaz a busca', async () => {
+    let t = 0;
+    const { http, calls } = fakeHttp();
+    const c = new TradeClient({ http, league: 'L', limiter: new RateLimiter(async () => {}, () => t, 0), now: () => t, cacheMs: 10 * 60_000 });
+    await c.search({ q: 1 });
+    t += 9 * 60_000;
+    await c.search({ q: 1 });
+    expect(calls.filter((x) => x.method === 'POST')).toHaveLength(1);
+    t += 2 * 60_000;
+    await c.search({ q: 1 });
+    expect(calls.filter((x) => x.method === 'POST')).toHaveLength(2);
   });
 });

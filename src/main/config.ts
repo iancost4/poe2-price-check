@@ -12,6 +12,8 @@ export interface AppConfig {
   overlaySeconds: number;
   /** v2: consultar o trade oficial para itens raros/mágicos. */
   tradeEnabled: boolean;
+  /** Validade do cache local das buscas do trade, em minutos. */
+  tradeCacheMinutes: number;
 }
 
 export const DEFAULT_CONFIG: AppConfig = {
@@ -20,6 +22,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   cacheTtlMinutes: 15,
   overlaySeconds: 8,
   tradeEnabled: true,
+  tradeCacheMinutes: 10,
 };
 
 export function loadConfig(path: string): AppConfig {

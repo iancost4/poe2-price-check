@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseGear } from '../src/core/gear';
-import { buildTradeQuery, confidenceFor, nextLevel } from '../src/core/trade-query';
+import { buildTradeQuery, confidenceFor, LEVELS } from '../src/core/trade-query';
 import { modWeight } from '../src/core/trade-weights';
 import { StatCatalog, variableValues, type StatEntry } from '../src/core/trade-stats';
 import * as r from './fixtures/real-items';
@@ -107,7 +107,7 @@ describe('itens reais (formato detalhado do Ctrl+C)', () => {
   });
 });
 
-describe('busca em níveis de relaxamento (uma busca por tecla)', () => {
+describe('níveis de relaxamento da busca', () => {
   // Catálogo sintético com todos os mods do cajado real.
   const cat = catalogFor([
     ['explicit', '+# to Level of all Lightning Spell Skills'], ['explicit', 'Gain #% of Damage as Extra Lightning Damage'],
@@ -143,11 +143,12 @@ describe('busca em níveis de relaxamento (uma busca por tecla)', () => {
   });
 
   it('níveis seguintes ficam cada vez mais folgados', () => {
-    const lv = [0, 1, 2, 3, 4].map(build);
+    expect(LEVELS).toHaveLength(6);
+    const lv = [0, 1, 2, 3, 4, 5].map(build);
     const mins = lv.slice(0, 4).map((q) => group(q).filters.find((f: any) => f.id === 'explicit.stat_1').value?.min);
     expect(mins).toEqual([51, 45, 42, 36]); // 60 * (0.85, 0.75, 0.7, 0.6)
-    expect(lv.map((q) => q.level)).toEqual([0, 1, 2, 3, 4]);
-    expect(lv.map((q) => q.confidence)).toEqual(['alta', 'média', 'média', 'baixa', 'baixa']);
+    expect(lv.map((q) => q.level)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(lv.map((q) => q.confidence)).toEqual(['alta', 'média', 'média', 'baixa', 'baixa', 'baixa']);
   });
 
   it('último nível é a estimativa: base + 1 melhor mod', () => {
@@ -158,12 +159,17 @@ describe('busca em níveis de relaxamento (uma busca por tecla)', () => {
     expect((q.body as any).query.type).toBe('Chiming Staff');
   });
 
-  it('o nível "principais" só usa mods de peso 3', () => {
-    expect(build(2).used.every((t) => modWeight({ text: t }) === 3)).toBe(true);
+  it('último nível é o piso: só o tipo-base, sem filtro de mods', () => {
+    const q = build(5);
+    expect(q.used).toEqual([]);
+    expect((q.body as any).query.stats).toEqual([]);
+    expect((q.body as any).query.type).toBe('Chiming Staff');
+    expect(q.levelDetail).toBe('sem filtro de mods');
+    expect(q.note).toMatch(/piso/);
   });
 
-  it('nextLevel dá a volta ao chegar no último nível', () => {
-    expect([0, 1, 2, 3, 4].map(nextLevel)).toEqual([1, 2, 3, 4, 0]);
+  it('o nível "principais" só usa mods de peso 3', () => {
+    expect(build(2).used.every((t) => modWeight({ text: t }) === 3)).toBe(true);
   });
 
   it('confiança cai um passo quando há menos de 3 anúncios', () => {
