@@ -151,8 +151,9 @@ describe('GearPricer', () => {
     const pricer = new GearPricer(trade, ninja, store);
     const view = await pricer.price(gear(f.rareRing));
     expect(view.kind).toBe('price');
-    expect(view.rows.map((r) => r.label)).toEqual(['Mediana', 'Menor', 'Maior']);
-    expect(view.footer).toContain('nível 1/4');
+    expect(view.rows.map((r) => r.label)).toEqual(['Mediana', 'Menor', 'Maior', 'Confiança']);
+    expect(view.footer).toContain('nível 1/5');
+    expect(view.rows.find((r) => r.label === 'Confiança')!.value).toBe('Alta'); // nível 1 com 3 anúncios válidos
     expect(calls.filter((c) => c.url.endsWith('/data/stats'))).toHaveLength(1);
     await new GearPricer(trade, ninja, store).price(gear(f.rareRing));
     expect(calls.filter((c) => c.url.endsWith('/data/stats'))).toHaveLength(1);
@@ -255,13 +256,16 @@ describe('níveis no overlay', () => {
   it('sem anúncios: mostra o nível e orienta a apertar de novo', async () => {
     const view = await setup({ id: '', total: 0, result: [] }).price(gear(f.rareRing), 0);
     expect(view.kind).toBe('error');
-    expect(view.footer).toMatch(/Nenhum anúncio — nível 1\/4 · Parecido/);
+    expect(view.footer).toMatch(/Nenhum anúncio — nível 1\/5 · Parecido/);
     expect(view.footer).toContain('Aperte o atalho de novo para relaxar a busca');
   });
-  it('último nível orienta a voltar ao mais exato; com anúncios mostra o nível', async () => {
-    const view = await setup(jf('search')).price(gear(f.rareRing), 3);
+  it('estimativa: marcada como baixa; sem anúncios nem aí, diz que não há estimativa', async () => {
+    const view = await setup(jf('search')).price(gear(f.rareRing), 4);
     expect(view.kind).toBe('price');
-    expect(view.footer).toContain('nível 4/4 · Base + 3 melhores mods');
+    expect(view.footer).toContain('nível 5/5 · Estimativa');
     expect(view.footer).toContain('voltar ao nível mais exato');
+    expect(view.rows.find((r) => r.label === 'Confiança')!.value).toBe('Baixa · estimativa');
+    const none = await setup({ id: '', total: 0, result: [] }).price(gear(f.rareRing), 4);
+    expect(none.footer).toContain('Sem estimativa');
   });
 });

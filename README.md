@@ -34,22 +34,27 @@ Como a busca é montada:
 - mesmo tipo-base (raros) ou mesma categoria (mágicos, que não trazem o tipo-base em linha própria);
 - **Waystones**: categoria de waystone + o mesmo tier (mods entram quando reconhecidos);
 - os mods são **ponderados**: os principais (vida, ES, resistências, velocidade de movimento, Spirit, +nível de skills,
-  dano de feitiço, "gain as extra", velocidade de cast/ataque, crítico...) pesam mais; os fracos (atributos, accuracy,
-  regeneração, "on you"...) ficam de fora; fractured/desecrated/crafted entram, implícitos e runas não;
+  dano de feitiço, "gain as extra", velocidade de ataque, crítico, projéteis extras...) pesam mais; velocidade de
+  conjuração pesa menos; os fracos (atributos, accuracy, regeneração, "on you"...) ficam de fora; mods **crafted** também
+  ficam de fora; fractured/desecrated entram; implícitos e runas não;
 - grupo `count` do trade: o anúncio precisa ter uma fração dos mods, cada um com valor mínimo folgado;
 - mods que o trade não reconhece são ignorados.
 
 **Níveis de relaxamento — aperte o atalho de novo sobre o mesmo item** para ir ao próximo nível
 (cada pressão = uma busca; nada de buscas em cascata automáticas):
 
-| Nível | Mods usados | Valor mínimo | Presentes |
-| --- | --- | --- | --- |
-| 1 · Parecido | todos, menos os fracos | 85% | 60% |
-| 2 · Amplo | todos, menos os fracos | 75% | 50% |
-| 3 · Só mods principais | apenas os principais | 70% | 50% |
-| 4 · Base + 3 melhores mods | os 3 melhores (peso e tier) | 60% | 2 de 3 |
+| Nível | Mods usados | Valor mínimo | Presentes | Confiança |
+| --- | --- | --- | --- | --- |
+| 1 · Parecido | todos, menos os fracos | 85% | 60% | alta |
+| 2 · Amplo | todos, menos os fracos | 75% | 50% | média |
+| 3 · Só mods principais | apenas os principais | 70% | 50% | média |
+| 4 · Base + 3 melhores mods | os 3 melhores (peso e tier) | 60% | 2 de 3 | baixa |
+| 5 · Estimativa | só o melhor mod | 50% | 1 de 1 | baixa · estimativa |
 
-O overlay mostra o nível usado e avisa quando não há anúncios. Depois do nível 4, a próxima pressão volta ao nível 1
+A **confiança** aparece junto do preço; com menos de 3 anúncios ela cai um passo. Se nem o nível 5 achar anúncios,
+o overlay diz que não há estimativa (o app não inventa preço).
+
+O overlay mostra o nível usado e avisa quando não há anúncios. Depois do nível 5, a próxima pressão volta ao nível 1
 (o item é considerado o mesmo por 2 minutos).
 
 Regras e limites: **uma pressão de tecla = uma busca** (1 `POST` de busca + 1 `GET` de fetch). As requisições

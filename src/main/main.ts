@@ -14,8 +14,8 @@ import { loadConfig } from './config';
 import { sendCtrlC } from './keyboard';
 import { TRAY_ICON_PNG_BASE64 } from './tray-icon';
 
-const WIDTH = 300;
-const HEIGHT = 240;
+const WIDTH = 340;
+const HEIGHT = 300;
 
 if (!app.requestSingleInstanceLock()) app.quit();
 

@@ -26,14 +26,26 @@ export interface RelaxLevel {
   pool: 'all' | 'strong' | 'top';
   /** Limite de mods no nível "top". */
   top?: number;
+  /** Confiança do preço encontrado neste nível. */
+  confidence: Confidence;
 }
 
+export type Confidence = 'alta' | 'média' | 'baixa';
+
 export const LEVELS: RelaxLevel[] = [
-  { name: 'Parecido', minFactor: 0.85, countFraction: 0.6, pool: 'all' },
-  { name: 'Amplo', minFactor: 0.75, countFraction: 0.5, pool: 'all' },
-  { name: 'Só mods principais', minFactor: 0.7, countFraction: 0.5, pool: 'strong' },
-  { name: 'Base + 3 melhores mods', minFactor: 0.6, countFraction: 0.66, pool: 'top', top: 3 },
+  { name: 'Parecido', minFactor: 0.85, countFraction: 0.6, pool: 'all', confidence: 'alta' },
+  { name: 'Amplo', minFactor: 0.75, countFraction: 0.5, pool: 'all', confidence: 'média' },
+  { name: 'Só mods principais', minFactor: 0.7, countFraction: 0.5, pool: 'strong', confidence: 'média' },
+  { name: 'Base + 3 melhores mods', minFactor: 0.6, countFraction: 0.66, pool: 'top', top: 3, confidence: 'baixa' },
+  { name: 'Estimativa: base + 1 mod principal', minFactor: 0.5, countFraction: 1, pool: 'top', top: 1, confidence: 'baixa' },
 ];
+
+/** Confiança final: a do nível, rebaixada um passo se houver menos de 3 anúncios (amostra pequena). */
+export function confidenceFor(level: number, listings: number): Confidence {
+  const base = LEVELS[Math.min(Math.max(level, 0), LEVELS.length - 1)].confidence;
+  if (listings >= 3) return base;
+  return base === 'alta' ? 'média' : 'baixa';
+}
 
 export function nextLevel(level: number): number {
   return (level + 1) % LEVELS.length;
@@ -47,6 +59,7 @@ export interface BuiltQuery {
   skipped: string[];
   level: number;
   levelName: string;
+  confidence: Confidence;
   /** Explicação curta do que o nível exige, para o overlay. */
   levelDetail: string;
 }
@@ -126,6 +139,7 @@ export function buildTradeQuery(gear: ParsedGear, catalog: StatCatalog, level = 
       skipped,
       level: lvlIdx,
       levelName: lvl.name,
+      confidence: lvl.confidence,
       levelDetail: `≥${countMin} de ${filters.length} mods, mín. ${Math.round(lvl.minFactor * 100)}%`,
     },
   };
