@@ -24,6 +24,19 @@ export function normalizeModText(text: string): string {
 
 const FALLBACK_TYPES = ['implicit', 'rune', 'enchant', 'desecrated', 'fractured', 'crafted', 'pseudo'];
 
+const TOKEN = /#|\d+(?:\.\d+)?/g;
+
+/**
+ * Valores "variáveis" da linha do item: os números que correspondem a "#" no texto do trade.
+ * Ex.: item "25% chance ... fire 2 additional Projectiles" x trade "#% chance ... fire 2 additional ..."
+ * -> [25] (o 2 é constante). Se as contagens não baterem, devolve os valores como estão.
+ */
+export function variableValues(values: number[], statText: string): number[] {
+  const tokens = statText.match(TOKEN) ?? [];
+  if (tokens.length !== values.length) return values;
+  return values.filter((_, i) => tokens[i] === '#');
+}
+
 export class StatCatalog {
   private byKey = new Map<string, StatEntry>();
 

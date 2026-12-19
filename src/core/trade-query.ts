@@ -1,5 +1,5 @@
-import type { ParsedGear } from './gear';
-import type { StatCatalog } from './trade-stats';
+import { SEARCHABLE_SECTIONS, type ParsedGear } from './gear';
+import { variableValues, type StatCatalog } from './trade-stats';
 
 /** Classe de item (texto do jogo) -> categoria do trade. NÃO verificado contra a API real. */
 const CATEGORY_BY_CLASS: Record<string, string> = {
@@ -32,15 +32,19 @@ export function buildTradeQuery(gear: ParsedGear, catalog: StatCatalog): BuildRe
   const used: string[] = [];
   const skipped: string[] = [];
 
-  for (const mod of gear.mods.filter((m) => m.section === 'explicit')) {
+  for (const mod of gear.mods.filter((m) => SEARCHABLE_SECTIONS.includes(m.section))) {
     const stat = catalog.match(mod);
     if (!stat) {
       skipped.push(mod.text);
       continue;
     }
     const f: { id: string; value?: { min: number }; disabled: false } = { id: stat.id, disabled: false };
-    // Mods com 2+ números ("Adds # to #") entram só como presença, sem valor mínimo.
-    if (mod.values.length === 1) f.value = { min: Math.floor(mod.values[0] * MIN_VALUE_FACTOR) };
+    // Mods com 2+ valores variáveis ("Adds # to #") entram só como presença, sem valor mínimo.
+    const vars = variableValues(mod.values, stat.text);
+    if (vars.length === 1) {
+      const min = vars[0] * MIN_VALUE_FACTOR;
+      f.value = { min: Number.isInteger(vars[0]) ? Math.floor(min) : Math.floor(min * 10) / 10 };
+    }
     filters.push(f);
     used.push(mod.text);
   }

@@ -1,6 +1,9 @@
 /** Parser de itens equipáveis raros/mágicos/normais (v2) para busca no trade oficial. */
 
-export type ModSection = 'explicit' | 'implicit' | 'rune' | 'enchant';
+export type ModSection = 'explicit' | 'implicit' | 'rune' | 'enchant' | 'desecrated' | 'fractured' | 'crafted';
+
+/** Seções cujos mods contam como "stats do item" na busca de itens parecidos. */
+export const SEARCHABLE_SECTIONS: ModSection[] = ['explicit', 'desecrated', 'fractured', 'crafted'];
 
 export interface ParsedMod {
   /** Linha original sem o sufixo "(implicit)" etc. */
@@ -30,6 +33,16 @@ export type GearParseResult =
 
 const SEP = /^-{4,}$/;
 const SUFFIX = /\s*\((implicit|rune|enchant|desecrated|fractured|crafted)\)\s*$/i;
+const HEADER = /^\{.*\}$/;
+
+function headerSection(h: string): ModSection {
+  if (/implicit/i.test(h)) return 'implicit';
+  if (/desecrated/i.test(h)) return 'desecrated';
+  if (/fractured/i.test(h)) return 'fractured';
+  if (/crafted/i.test(h)) return 'crafted';
+  return 'explicit';
+}
+
 const IGNORE = /^(Corrupted|Unidentified|Mirrored|Split|Synthesised|Fractured Item)$/i;
 
 function sections(text: string): string[][] {
@@ -67,12 +80,24 @@ export function parseGear(text: string): GearParseResult {
   const modSecs = secs.slice(1);
   const mods: ParsedMod[] = [];
   for (const s of modSecs) {
+    // O texto detalhado traz um cabeçalho antes de cada mod:
+    //   { Prefix Modifier "Hale" (Tier: 2) — Life }   /   { Desecrated Suffix Modifier ... }
+    //   { Implicit Modifier — Attribute }
+    let headerKind: ModSection | undefined;
     for (const line of s) {
+      if (HEADER.test(line)) {
+        headerKind = headerSection(line);
+        continue;
+      }
       if (IGNORE.test(line) || line.includes(':') || line.startsWith('Note')) continue;
       const m = SUFFIX.exec(line);
       const kind = m?.[1].toLowerCase();
       const section: ModSection =
-        kind === 'implicit' ? 'implicit' : kind === 'rune' ? 'rune' : kind === 'enchant' ? 'enchant' : 'explicit';
+        kind === 'implicit' ? 'implicit'
+        : kind === 'rune' ? 'rune'
+        : kind === 'enchant' ? 'enchant'
+        : kind === 'desecrated' || kind === 'fractured' || kind === 'crafted' ? kind
+        : headerKind ?? 'explicit';
       const clean = line.replace(SUFFIX, '').trim();
       mods.push({ text: clean, section, values: extractNumbers(clean) });
     }
