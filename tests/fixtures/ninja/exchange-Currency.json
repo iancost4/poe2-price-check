@@ -1,0 +1,141 @@
+{
+ "core": {
+  "items": [
+   {
+    "id": "divine",
+    "name": "Divine Orb",
+    "image": "https://assets.poe.ninja/poe2/items/stackablecurrency/currencymodvalues.webp",
+    "category": "Currency",
+    "detailsId": "divine-orb"
+   },
+   {
+    "id": "exalted",
+    "name": "Exalted Orb",
+    "image": "https://assets.poe.ninja/poe2/items/stackablecurrency/currencyaddmodtorare.webp",
+    "category": "Currency",
+    "detailsId": "exalted-orb"
+   },
+   {
+    "id": "chaos",
+    "name": "Chaos Orb",
+    "image": "https://assets.poe.ninja/poe2/items/stackablecurrency/currencyrerollrare.webp",
+    "category": "Currency",
+    "detailsId": "chaos-orb"
+   }
+  ],
+  "rates": {
+   "exalted": 268.1,
+   "chaos": 19.32
+  },
+  "primary": "divine",
+  "secondary": "chaos"
+ },
+ "lines": [
+  {
+   "id": "alch",
+   "primaryValue": 0.004905,
+   "volumePrimaryValue": 329.9,
+   "maxVolumeCurrency": "chaos",
+   "maxVolumeRate": 10.55,
+   "sparkline": {
+    "totalChange": -43.18,
+    "data": [
+     5.46,
+     42.67,
+     27.9,
+     9.03,
+     -14.14,
+     -33.23,
+     -43.18
+    ]
+   }
+  },
+  {
+   "id": "exalted",
+   "primaryValue": 0.00373,
+   "volumePrimaryValue": 13631,
+   "maxVolumeCurrency": "divine",
+   "maxVolumeRate": 268.1,
+   "sparkline": {
+    "totalChange": -81.59,
+    "data": [
+     -38.87,
+     -61.12,
+     -69.14,
+     -74.88,
+     -77.75,
+     -80.52,
+     -81.59
+    ]
+   }
+  },
+  {
+   "id": "chaos",
+   "primaryValue": 0.05175,
+   "volumePrimaryValue": 159941,
+   "maxVolumeCurrency": "divine",
+   "maxVolumeRate": 19.32,
+   "sparkline": {
+    "totalChange": 0.82,
+    "data": [
+     3.26,
+     -10.56,
+     -26.75,
+     -39.15,
+     -28.96,
+     -4.84,
+     0.82
+    ]
+   }
+  },
+  {
+   "id": "divine",
+   "primaryValue": 1,
+   "volumePrimaryValue": 159941,
+   "maxVolumeCurrency": "chaos",
+   "maxVolumeRate": 0.05175,
+   "sparkline": {
+    "totalChange": -0.83,
+    "data": [
+     -2.08,
+     11.98,
+     36.76,
+     64.54,
+     43.16,
+     5.55,
+     -0.83
+    ]
+   }
+  }
+ ],
+ "items": [
+  {
+   "id": "alch",
+   "name": "Orb of Alchemy",
+   "image": "https://assets.poe.ninja/poe2/items/stackablecurrency/currencyupgradetorare.webp",
+   "category": "Currency",
+   "detailsId": "orb-of-alchemy"
+  },
+  {
+   "id": "exalted",
+   "name": "Exalted Orb",
+   "image": "https://assets.poe.ninja/poe2/items/stackablecurrency/currencyaddmodtorare.webp",
+   "category": "Currency",
+   "detailsId": "exalted-orb"
+  },
+  {
+   "id": "chaos",
+   "name": "Chaos Orb",
+   "image": "https://assets.poe.ninja/poe2/items/stackablecurrency/currencyrerollrare.webp",
+   "category": "Currency",
+   "detailsId": "chaos-orb"
+  },
+  {
+   "id": "divine",
+   "name": "Divine Orb",
+   "image": "https://assets.poe.ninja/poe2/items/stackablecurrency/currencymodvalues.webp",
+   "category": "Currency",
+   "detailsId": "divine-orb"
+  }
+ ]
+}

@@ -1,0 +1,63 @@
+{
+ "core": {
+  "items": [
+   {
+    "id": "divine",
+    "name": "Divine Orb",
+    "image": "https://assets.poe.ninja/poe2/items/stackablecurrency/currencymodvalues.webp",
+    "category": "Currency",
+    "detailsId": "divine-orb"
+   },
+   {
+    "id": "exalted",
+    "name": "Exalted Orb",
+    "image": "https://assets.poe.ninja/poe2/items/stackablecurrency/currencyaddmodtorare.webp",
+    "category": "Currency",
+    "detailsId": "exalted-orb"
+   },
+   {
+    "id": "chaos",
+    "name": "Chaos Orb",
+    "image": "https://assets.poe.ninja/poe2/items/stackablecurrency/currencyrerollrare.webp",
+    "category": "Currency",
+    "detailsId": "chaos-orb"
+   }
+  ],
+  "rates": {
+   "exalted": 268.1,
+   "chaos": 19.32
+  },
+  "primary": "divine",
+  "secondary": "chaos"
+ },
+ "lines": [
+  {
+   "id": "adept-rune",
+   "primaryValue": 0.01906,
+   "volumePrimaryValue": 0.3748,
+   "maxVolumeCurrency": "exalted",
+   "maxVolumeRate": 0.1957,
+   "sparkline": {
+    "totalChange": 182.6,
+    "data": [
+     7.68,
+     19.02,
+     70.3,
+     159,
+     101.3,
+     215,
+     182.6
+    ]
+   }
+  }
+ ],
+ "items": [
+  {
+   "id": "adept-rune",
+   "name": "Adept Rune",
+   "image": "https://assets.poe.ninja/poe2/items/soulcore/dexrune.webp",
+   "category": "Runes",
+   "detailsId": "adept-rune"
+  }
+ ]
+}

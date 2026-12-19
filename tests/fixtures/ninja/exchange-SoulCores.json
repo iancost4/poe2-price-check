@@ -1,0 +1,63 @@
+{
+ "core": {
+  "items": [
+   {
+    "id": "divine",
+    "name": "Divine Orb",
+    "image": "https://assets.poe.ninja/poe2/items/stackablecurrency/currencymodvalues.webp",
+    "category": "Currency",
+    "detailsId": "divine-orb"
+   },
+   {
+    "id": "exalted",
+    "name": "Exalted Orb",
+    "image": "https://assets.poe.ninja/poe2/items/stackablecurrency/currencyaddmodtorare.webp",
+    "category": "Currency",
+    "detailsId": "exalted-orb"
+   },
+   {
+    "id": "chaos",
+    "name": "Chaos Orb",
+    "image": "https://assets.poe.ninja/poe2/items/stackablecurrency/currencyrerollrare.webp",
+    "category": "Currency",
+    "detailsId": "chaos-orb"
+   }
+  ],
+  "rates": {
+   "exalted": 268.1,
+   "chaos": 19.32
+  },
+  "primary": "divine",
+  "secondary": "chaos"
+ },
+ "lines": [
+  {
+   "id": "soul-core-of-tacati",
+   "primaryValue": 0.265,
+   "volumePrimaryValue": 370.4,
+   "maxVolumeCurrency": "chaos",
+   "maxVolumeRate": 0.1953,
+   "sparkline": {
+    "totalChange": 412.1,
+    "data": [
+     27.29,
+     243.5,
+     508.8,
+     556.4,
+     683.5,
+     480.4,
+     412.1
+    ]
+   }
+  }
+ ],
+ "items": [
+  {
+   "id": "soul-core-of-tacati",
+   "name": "Soul Core of Tacati",
+   "image": "https://assets.poe.ninja/poe2/items/soulcore/greatersoulcorechaos.webp",
+   "category": "Vaal",
+   "detailsId": "soul-core-of-tacati"
+  }
+ ]
+}
