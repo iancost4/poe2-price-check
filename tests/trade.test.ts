@@ -41,7 +41,7 @@ describe('StatCatalog / buildTradeQuery', () => {
     expect(catalog.match({ text: '+40 to maximum Life', section: 'implicit', values: [40] })?.id).toBe('implicit.stat_3299347043');
     expect(catalog.match({ text: '+40 to maximum Life', section: 'explicit', values: [40] })?.id).toBe('explicit.stat_3299347043');
   });
-  it('monta a busca: tipo-base, grupo count, mínimo de 90% e mods ignorados', () => {
+  it('monta a busca: tipo-base, grupo count, mínimo de 85% e mods ignorados', () => {
     const r = buildTradeQuery(gear(f.rareRing), catalog);
     if (!r.ok) throw new Error(r.message);
     const q = (r.query.body as any).query;
@@ -51,7 +51,7 @@ describe('StatCatalog / buildTradeQuery', () => {
     expect(group.type).toBe('count');
     expect(group.filters).toHaveLength(4); // 5 explícitos, 1 sem correspondência
     expect(group.value.min).toBe(3); // ceil(4 * 0.6)
-    expect(group.filters[0]).toMatchObject({ id: 'explicit.stat_3299347043', value: { min: 65 } }); // floor(73*0.9)
+    expect(group.filters[0]).toMatchObject({ id: 'explicit.stat_3299347043', value: { min: 62 } }); // floor(73*0.85)
     expect(group.filters[3].value).toBeUndefined(); // "Adds # to #": só presença
     expect(r.query.skipped).toEqual(['5% increased Mystery Modifier']);
     expect((r.query.body as any).sort).toEqual({ price: 'asc' });
@@ -152,7 +152,7 @@ describe('GearPricer', () => {
     const view = await pricer.price(gear(f.rareRing));
     expect(view.kind).toBe('price');
     expect(view.rows.map((r) => r.label)).toEqual(['Mediana', 'Menor', 'Maior']);
-    expect(view.footer).toContain('4 mods usados');
+    expect(view.footer).toContain('nível 1/4');
     expect(calls.filter((c) => c.url.endsWith('/data/stats'))).toHaveLength(1);
     await new GearPricer(trade, ninja, store).price(gear(f.rareRing));
     expect(calls.filter((c) => c.url.endsWith('/data/stats'))).toHaveLength(1);
@@ -240,5 +240,28 @@ describe('GearPricer: catálogo inválido e diagnóstico', () => {
     const view = await new GearPricer(mkTrade(jf('stats')), ninja(), undefined, Date.now, (d) => debug.push(d)).price(g);
     expect(view.footer).toMatch(/1 linhas lidas, catálogo com \d+ stats/);
     expect(debug[0]).toMatchObject({ used: [], skipped: ['algo desconhecido'] });
+  });
+});
+
+describe('níveis no overlay', () => {
+  const ninjaFetch = async (url: string) =>
+    JSON.parse(readFileSync(`tests/fixtures/ninja/exchange-${new URL(url).searchParams.get('type')}.json`, 'utf8'));
+  const setup = (searchJson: unknown) => {
+    const { http } = fakeHttp();
+    const wrapped: Http = async (req) => (req.url.includes('/search/') ? { status: 200, headers: {}, json: searchJson } : http(req));
+    const trade = new TradeClient({ http: wrapped, league: 'L', limiter: new RateLimiter(async () => {}, Date.now, 0) });
+    return new GearPricer(trade, new NinjaPrices({ league: 'L', ttlMs: 1e6, fetchJson: ninjaFetch }));
+  };
+  it('sem anúncios: mostra o nível e orienta a apertar de novo', async () => {
+    const view = await setup({ id: '', total: 0, result: [] }).price(gear(f.rareRing), 0);
+    expect(view.kind).toBe('error');
+    expect(view.footer).toMatch(/Nenhum anúncio — nível 1\/4 · Parecido/);
+    expect(view.footer).toContain('Aperte o atalho de novo para relaxar a busca');
+  });
+  it('último nível orienta a voltar ao mais exato; com anúncios mostra o nível', async () => {
+    const view = await setup(jf('search')).price(gear(f.rareRing), 3);
+    expect(view.kind).toBe('price');
+    expect(view.footer).toContain('nível 4/4 · Base + 3 melhores mods');
+    expect(view.footer).toContain('voltar ao nível mais exato');
   });
 });

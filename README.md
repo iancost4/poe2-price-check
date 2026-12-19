@@ -33,10 +33,24 @@ Como a busca é montada:
 
 - mesmo tipo-base (raros) ou mesma categoria (mágicos, que não trazem o tipo-base em linha própria);
 - **Waystones**: categoria de waystone + o mesmo tier (mods entram quando reconhecidos);
-- só mods **explícitos**; cada um com valor mínimo de 90% do valor do seu item;
-- o anúncio precisa ter pelo menos ~60% desses mods (grupo `count`);
-- mods que o trade não reconhece são ignorados e o overlay informa quantos foram usados/ignorados;
-- mods com dois números (ex.: "Adds 5 to 9 Physical Damage") entram só como "presença", sem valor mínimo.
+- os mods são **ponderados**: os principais (vida, ES, resistências, velocidade de movimento, Spirit, +nível de skills,
+  dano de feitiço, "gain as extra", velocidade de cast/ataque, crítico...) pesam mais; os fracos (atributos, accuracy,
+  regeneração, "on you"...) ficam de fora; fractured/desecrated/crafted entram, implícitos e runas não;
+- grupo `count` do trade: o anúncio precisa ter uma fração dos mods, cada um com valor mínimo folgado;
+- mods que o trade não reconhece são ignorados.
+
+**Níveis de relaxamento — aperte o atalho de novo sobre o mesmo item** para ir ao próximo nível
+(cada pressão = uma busca; nada de buscas em cascata automáticas):
+
+| Nível | Mods usados | Valor mínimo | Presentes |
+| --- | --- | --- | --- |
+| 1 · Parecido | todos, menos os fracos | 85% | 60% |
+| 2 · Amplo | todos, menos os fracos | 75% | 50% |
+| 3 · Só mods principais | apenas os principais | 70% | 50% |
+| 4 · Base + 3 melhores mods | os 3 melhores (peso e tier) | 60% | 2 de 3 |
+
+O overlay mostra o nível usado e avisa quando não há anúncios. Depois do nível 4, a próxima pressão volta ao nível 1
+(o item é considerado o mesmo por 2 minutos).
 
 Regras e limites: **uma pressão de tecla = uma busca** (1 `POST` de busca + 1 `GET` de fetch). As requisições
 são enfileiradas, espaçadas (≥ 1,1 s), respeitam os cabeçalhos `X-Rate-Limit-*` (sempre sobra 1 de margem) e o
