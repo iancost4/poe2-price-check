@@ -34,7 +34,7 @@ describe('parseGear', () => {
 describe('StatCatalog / buildTradeQuery', () => {
   const catalog = StatCatalog.fromResponse(jf('stats'));
   it('normaliza números e faixas para #', () => {
-    expect(normalizeModText('+73 to maximum Life')).toBe('+# to maximum life');
+    expect(normalizeModText('+73 to maximum Life')).toBe('# to maximum life');
     expect(normalizeModText('Adds (3-5) to 9 Fire Damage')).toBe('adds # to # fire damage');
   });
   it('usa o stat do tipo certo (implicit vs explicit)', () => {
@@ -184,5 +184,61 @@ describe('Waystones', () => {
     const r = buildTradeQuery(gear(f.waystoneNormal), catalog);
     if (!r.ok) throw new Error(r.message);
     expect((r.query.body as any).query.stats).toEqual([]);
+  });
+});
+
+describe('casamento de mods mais tolerante', () => {
+  const catalog = StatCatalog.fromResponse(jf('stats'));
+  it('ignora faixa colada ao valor, "(augmented)" e o sinal', () => {
+    expect(normalizeModText('+73(60-80) to maximum Life')).toBe('# to maximum life');
+    expect(normalizeModText('-5% to Fire Resistance')).toBe(normalizeModText('+12% to Fire Resistance'));
+    expect(catalog.match({ text: '+73(60-80) to maximum Life', section: 'explicit', values: [73] })?.id).toBe('explicit.stat_3299347043');
+    expect(catalog.match({ text: '-5% to Fire Resistance', section: 'explicit', values: [5] })?.id).toBe('explicit.stat_3372524247');
+  });
+  it('cai para outros tipos quando o sufixo do jogo não coincide (ex.: desecrated)', () => {
+    const c = new StatCatalog([{ id: 'implicit.stat_1', text: '+# to Spirit', type: 'implicit' }]);
+    expect(c.match({ text: '+30 to Spirit', section: 'explicit', values: [30] })?.id).toBe('implicit.stat_1');
+  });
+  it('lê mods mesmo sem seção "Item Level" no texto', () => {
+    const g = gear(`Item Class: Rings\nRarity: Rare\nDoom Loop\nSapphire Ring\n--------\n+73 to maximum Life\n+22% to Fire Resistance\n`);
+    expect(g.mods.map((m) => m.text)).toEqual(['+73 to maximum Life', '+22% to Fire Resistance']);
+    const r = buildTradeQuery(g, catalog);
+    expect(r.ok).toBe(true);
+  });
+  it('lê mods quando o Item Level vem depois (ordem diferente)', () => {
+    const g = gear(`Item Class: Rings\nRarity: Rare\nDoom Loop\nSapphire Ring\n--------\n+73 to maximum Life\n--------\nItem Level: 80\n`);
+    expect(g.mods).toHaveLength(1);
+    expect(g.itemLevel).toBe(80);
+  });
+});
+
+describe('GearPricer: catálogo inválido e diagnóstico', () => {
+  const ninjaFetch = async (url: string) =>
+    JSON.parse(readFileSync(`tests/fixtures/ninja/exchange-${new URL(url).searchParams.get('type')}.json`, 'utf8'));
+  const mkTrade = (statsJson: unknown) => {
+    const { http } = fakeHttp();
+    const wrapped: Http = async (req) => (req.url.endsWith('/data/stats') ? { status: 200, headers: {}, json: statsJson } : http(req));
+    return new TradeClient({ http: wrapped, league: 'L', limiter: new RateLimiter(async () => {}, Date.now, 0) });
+  };
+  const ninja = () => new NinjaPrices({ league: 'L', ttlMs: 1e6, fetchJson: ninjaFetch });
+
+  it('catálogo vazio vira erro explícito e não é gravado em disco', async () => {
+    const store = { v: null as any, read() { return this.v; }, write(x: any) { this.v = x; } };
+    const view = await new GearPricer(mkTrade({ result: [] }), ninja(), store).price(gear(f.rareRing));
+    expect(view.kind).toBe('error');
+    expect(view.footer).toContain('catálogo');
+    expect(store.v).toBeNull();
+  });
+  it('ignora cache em disco vazio e baixa o catálogo de novo', async () => {
+    const store = { read: () => ({ fetchedAt: Date.now(), raw: { result: [] } }), write: () => {} };
+    const view = await new GearPricer(mkTrade(jf('stats')), ninja(), store).price(gear(f.rareRing));
+    expect(view.kind).toBe('price');
+  });
+  it('quando nada casa, o erro informa linhas lidas e tamanho do catálogo, e o debug recebe os detalhes', async () => {
+    const debug: any[] = [];
+    const g = { ...gear(f.rareRing), mods: [{ text: 'algo desconhecido', section: 'explicit' as const, values: [] }] };
+    const view = await new GearPricer(mkTrade(jf('stats')), ninja(), undefined, Date.now, (d) => debug.push(d)).price(g);
+    expect(view.footer).toMatch(/1 linhas lidas, catálogo com \d+ stats/);
+    expect(debug[0]).toMatchObject({ used: [], skipped: ['algo desconhecido'] });
   });
 });

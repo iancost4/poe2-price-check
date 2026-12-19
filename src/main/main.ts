@@ -22,6 +22,7 @@ let overlay: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let hideTimer: NodeJS.Timeout | undefined;
 let busy = false;
+let lastRawText = '';
 
 function diskStore(dir: string): DiskStore {
   mkdirSync(dir, { recursive: true });
@@ -153,6 +154,15 @@ app.whenReady().then(() => {
         }
       },
     },
+    Date.now,
+    (info) => {
+      // Diagnóstico: o que foi lido do item e o que casou com o trade (abra pelo menu da bandeja).
+      try {
+        writeFileSync(join(userData, 'last-item.json'), JSON.stringify({ rawText: lastRawText, ...info }, null, 2));
+      } catch {
+        /* opcional */
+      }
+    },
   );
 
   overlay = createOverlay();
@@ -171,6 +181,7 @@ app.whenReady().then(() => {
         showView(errorView('Nenhum item', 'Passe o mouse sobre um item no jogo e use o atalho.'), 3);
         return;
       }
+      lastRawText = text;
       const parsed = parseItem(text);
       if (!parsed.ok && config.tradeEnabled && (parsed.reason === 'rare' || parsed.reason === 'unsupported')) {
         // v2: raros/mágicos/normais -> busca no trade oficial (1 busca por pressão de tecla).
@@ -206,6 +217,7 @@ app.whenReady().then(() => {
       { label: `Atalho: ${config.hotkey}`, enabled: false },
       { label: 'Abrir config.json', click: () => void shell.openPath(configPath) },
       { label: 'Limpar cache de preços', click: () => prices.clearCache() },
+      { label: 'Abrir último item lido (diagnóstico)', click: () => void shell.openPath(join(userData, 'last-item.json')) },
       { type: 'separator' },
       { label: 'Sair', click: () => app.quit() },
     ]),

@@ -62,9 +62,9 @@ export function parseGear(text: string): GearParseResult {
   const itemLevel = ilvlIdx >= 0 ? parseInt(secs[ilvlIdx].find((l) => l.startsWith('Item Level:'))!.slice(11), 10) : undefined;
   const tierLine = secs.flat().find((l) => /^(Waystone )?Tier:/i.test(l));
   const tier = tierLine ? parseInt(tierLine.split(':')[1], 10) : undefined;
-  // Mods ficam nas seções depois de "Item Level". Waystones não têm Item Level:
-  // aí todas as seções após o cabeçalho são candidatas (linhas sem correspondência são ignoradas).
-  const modSecs = ilvlIdx >= 0 ? secs.slice(ilvlIdx + 1) : secs.slice(1);
+  // Qualquer linha sem ':' depois do cabeçalho é candidata a mod; as que não casarem com o
+  // catálogo do trade (flavour, instruções...) são simplesmente ignoradas na busca.
+  const modSecs = secs.slice(1);
   const mods: ParsedMod[] = [];
   for (const s of modSecs) {
     for (const line of s) {

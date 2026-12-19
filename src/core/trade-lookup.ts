@@ -6,6 +6,14 @@ import { TradeRateLimitError, type TradeClient } from './trade-client';
 import { StatCatalog } from './trade-stats';
 import type { OverlayView } from './types';
 
+export interface GearDebug {
+  gear: ParsedGear;
+  catalogSize: number;
+  used: string[];
+  skipped: string[];
+  error?: string;
+}
+
 export interface CatalogStore {
   read(): { fetchedAt: number; raw: unknown } | null;
   write(v: { fetchedAt: number; raw: unknown }): void;
@@ -23,21 +31,31 @@ export class GearPricer {
     private readonly ninja: NinjaPrices,
     private readonly store?: CatalogStore,
     private readonly now: () => number = Date.now,
+    /** Diagnóstico: chamado a cada consulta com o que foi lido e o que casou. */
+    private readonly onDebug?: (info: GearDebug) => void,
   ) {}
 
   private async loadCatalog(): Promise<StatCatalog> {
     if (this.catalog && this.now() - this.catalogAt < CATALOG_TTL_MS) return this.catalog;
     const disk = this.store?.read();
     if (disk && this.now() - disk.fetchedAt < CATALOG_TTL_MS) {
-      this.catalog = StatCatalog.fromResponse(disk.raw);
-      this.catalogAt = disk.fetchedAt;
-      return this.catalog;
+      const cached = StatCatalog.fromResponse(disk.raw);
+      // Cache em disco vazio/corrompido (ex.: resposta inesperada de uma execução anterior) é ignorado.
+      if (cached.size > 0) {
+        this.catalog = cached;
+        this.catalogAt = disk.fetchedAt;
+        return cached;
+      }
     }
     const raw = await this.trade.stats();
-    this.catalog = StatCatalog.fromResponse(raw);
+    const fresh = StatCatalog.fromResponse(raw);
+    if (fresh.size === 0) {
+      throw new Error('o catálogo de stats do trade veio vazio ou em formato inesperado');
+    }
+    this.catalog = fresh;
     this.catalogAt = this.now();
     this.store?.write({ fetchedAt: this.catalogAt, raw });
-    return this.catalog;
+    return fresh;
   }
 
   async price(gear: ParsedGear): Promise<OverlayView> {
@@ -45,7 +63,11 @@ export class GearPricer {
     try {
       const catalog = await this.loadCatalog();
       const built = buildTradeQuery(gear, catalog);
-      if (!built.ok) return fail(built.message);
+      if (!built.ok) {
+        this.onDebug?.({ gear, catalogSize: catalog.size, used: [], skipped: gear.mods.map((m) => m.text), error: built.message });
+        return fail(`${built.message} (${gear.mods.length} linhas lidas, catálogo com ${catalog.size} stats)`);
+      }
+      this.onDebug?.({ gear, catalogSize: catalog.size, used: built.query.used, skipped: built.query.skipped });
       const res = await this.trade.search(built.query.body);
       const conv = await this.ninja.currencyConverter();
       const toDivine = (amount: number, id: string) => {

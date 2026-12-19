@@ -10,13 +10,19 @@ export interface StatEntry {
 /** Troca números e faixas por "#" para comparar o texto do item com o do trade. */
 export function normalizeModText(text: string): string {
   return text
+    // "73(60-80)" (valor + faixa, como no Ctrl+Alt+C) e "(60-80)" sozinho viram um único "#"
+    .replace(/\d+(?:\.\d+)?\s*\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\)/g, '#')
     .replace(/\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\)/g, '#')
     .replace(/\d+(?:\.\d+)?/g, '#')
+    .replace(/[+-]#/g, '#') // o sinal varia com o valor (+5 / -5) mas o stat é o mesmo
+    .replace(/\(augmented\)/gi, '')
     .replace(/\[([^\]|]*\|)?([^\]]*)\]/g, '$2') // marcação [Link|texto] do trade
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
 }
+
+const FALLBACK_TYPES = ['implicit', 'rune', 'enchant', 'desecrated', 'fractured', 'crafted', 'pseudo'];
 
 export class StatCatalog {
   private byKey = new Map<string, StatEntry>();
@@ -45,7 +51,9 @@ export class StatCatalog {
   /** Acha o stat do trade para uma linha de mod; tenta o tipo da seção e depois "explicit". */
   match(mod: ParsedMod): StatEntry | undefined {
     const n = normalizeModText(mod.text);
-    const order: ModSection[] = [mod.section, 'explicit'];
+    // Tipo da seção primeiro, depois "explicit" e os demais tipos (o sufixo do jogo nem sempre
+    // coincide com o tipo do trade: desecrated, fractured, crafted...).
+    const order = [mod.section, 'explicit', ...FALLBACK_TYPES];
     for (const t of order) {
       const hit = this.byKey.get(`${t}|${n}`);
       if (hit) return hit;
