@@ -1,0 +1,6 @@
+{ "result": [
+  { "id": "h1", "listing": { "account": { "name": "a" }, "price": { "type": "~price", "amount": 2, "currency": "exalted" } } },
+  { "id": "h2", "listing": { "account": { "name": "b" }, "price": { "type": "~price", "amount": 5, "currency": "exalted" } } },
+  { "id": "h3", "listing": { "account": { "name": "c" }, "price": { "type": "~price", "amount": 1, "currency": "divine" } } },
+  { "id": "h4", "listing": { "account": { "name": "d" }, "price": { "type": "~price", "amount": 3, "currency": "mirror" } } },
+  { "id": "h5", "listing": { "account": { "name": "e" }, "price": { "type": "~price", "amount": 9, "currency": "weirdcurrency" } } } ] }

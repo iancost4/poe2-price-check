@@ -105,3 +105,30 @@ Item Level: 12
 `;
 
 export const windowsCrlf = exaltedOrb.replace(/\n/g, '\r\n');
+
+export const rareRing = `Item Class: Rings
+Rarity: Rare
+Doom Loop
+Sapphire Ring
+--------
+Requires: Level 20
+--------
+Item Level: 68
+--------
++15% to Cold Resistance (implicit)
+--------
++73 to maximum Life
++31% to Cold Resistance
++22% to Fire Resistance
+Adds 5 to 9 Physical Damage to Attacks
+5% increased Mystery Modifier
+`;
+
+export const magicRingNoBase = `Item Class: Rings
+Rarity: Magic
+Sturdy Sapphire Ring of the Whale
+--------
+Item Level: 12
+--------
++40 to maximum Life
+`;
