@@ -1,0 +1,9 @@
+{ "result": [
+  { "id": "explicit", "label": "Explicit", "entries": [
+    { "id": "explicit.stat_3299347043", "text": "+# to maximum Life", "type": "explicit" },
+    { "id": "explicit.stat_4220027924", "text": "+#% to Cold Resistance", "type": "explicit" },
+    { "id": "explicit.stat_3372524247", "text": "+#% to Fire Resistance", "type": "explicit" },
+    { "id": "explicit.stat_3032590688", "text": "Adds # to # Physical Damage to Attacks", "type": "explicit" },
+    { "id": "explicit.stat_3917489142", "text": "#% increased Rarity of Items found", "type": "explicit" } ] },
+  { "id": "implicit", "label": "Implicit", "entries": [
+    { "id": "implicit.stat_3299347043", "text": "+# to maximum Life", "type": "implicit" } ] } ] }
