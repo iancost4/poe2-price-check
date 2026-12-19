@@ -11,6 +11,8 @@ export interface ParsedMod {
   section: ModSection;
   /** Números da linha na ordem em que aparecem (ex.: "+23 to maximum Life" -> [23]). */
   values: number[];
+  /** Tier do mod (1 = melhor), lido do cabeçalho "(Tier: N)" do texto detalhado. */
+  tier?: number;
 }
 
 export interface ParsedGear {
@@ -84,9 +86,12 @@ export function parseGear(text: string): GearParseResult {
     //   { Prefix Modifier "Hale" (Tier: 2) — Life }   /   { Desecrated Suffix Modifier ... }
     //   { Implicit Modifier — Attribute }
     let headerKind: ModSection | undefined;
+    let headerTier: number | undefined;
     for (const line of s) {
       if (HEADER.test(line)) {
         headerKind = headerSection(line);
+        const t = /\(Tier:\s*(\d+)\)/i.exec(line);
+        headerTier = t ? parseInt(t[1], 10) : undefined;
         continue;
       }
       if (IGNORE.test(line) || line.includes(':') || line.startsWith('Note')) continue;
@@ -99,7 +104,7 @@ export function parseGear(text: string): GearParseResult {
         : kind === 'desecrated' || kind === 'fractured' || kind === 'crafted' ? kind
         : headerKind ?? 'explicit';
       const clean = line.replace(SUFFIX, '').trim();
-      mods.push({ text: clean, section, values: extractNumbers(clean) });
+      mods.push({ text: clean, section, values: extractNumbers(clean), tier: headerTier });
     }
   }
   return {

@@ -2,6 +2,7 @@ import type { TradeListing } from './trade-client';
 import type { OverlayView } from './types';
 import { fmt } from './format';
 import type { ParsedGear } from './gear';
+import { LEVELS, type BuiltQuery } from './trade-query';
 
 export interface PriceSummary {
   /** Anúncios com preço convertível usados no cálculo. */
@@ -47,11 +48,14 @@ export function summarize(
   };
 }
 
-export function tradeView(gear: ParsedGear, s: PriceSummary | null, used: number, skipped: number): OverlayView {
-  const title = gear.baseType ? `${gear.name}` : gear.name;
-  const subtitle = `${gear.rarity === 'Rare' ? 'Raro' : gear.rarity === 'Magic' ? 'Mágico' : 'Normal'} · ${gear.tier ? `Tier ${gear.tier}` : gear.baseType ?? gear.itemClass}`;
+export function tradeView(gear: ParsedGear, s: PriceSummary | null, q: BuiltQuery): OverlayView {
+  const title = gear.name;
+  const rarity = gear.rarity === 'Rare' ? 'Raro' : gear.rarity === 'Magic' ? 'Mágico' : 'Normal';
+  const subtitle = `${rarity} · ${gear.tier ? `Tier ${gear.tier}` : gear.baseType ?? gear.itemClass}`;
+  const lvl = `nível ${q.level + 1}/${LEVELS.length} · ${q.levelName} (${q.levelDetail})`;
+  const more = q.level < LEVELS.length - 1 ? 'aperte o atalho de novo para relaxar a busca' : 'aperte de novo para voltar ao nível mais exato';
   if (!s) {
-    return { kind: 'error', title, subtitle, rows: [], footer: 'Nenhum anúncio parecido encontrado no trade.' };
+    return { kind: 'error', title, subtitle, rows: [], footer: `Nenhum anúncio — ${lvl}. ${more[0].toUpperCase()}${more.slice(1)}.` };
   }
   const both = (d: number) => {
     const ex = s.exaltedPerDivine ? ` ≈ ${fmt(d * s.exaltedPerDivine)} ex` : '';
@@ -66,6 +70,6 @@ export function tradeView(gear: ParsedGear, s: PriceSummary | null, used: number
       { label: 'Menor', value: both(s.minDivine) },
       { label: 'Maior', value: both(s.maxDivine) },
     ],
-    footer: `trade oficial · ${s.count} de ${s.total} anúncios · ${used} mods usados${skipped ? `, ${skipped} ignorados` : ''}`,
+    footer: `trade · ${lvl} · ${s.count} de ${s.total} anúncios · ${more}`,
   };
 }

@@ -1,5 +1,6 @@
 import { SEARCHABLE_SECTIONS, type ParsedGear } from './gear';
 import { variableValues, type StatCatalog } from './trade-stats';
+import { byImportance, modWeight } from './trade-weights';
 
 /** Classe de item (texto do jogo) -> categoria do trade. NÃO verificado contra a API real. */
 const CATEGORY_BY_CLASS: Record<string, string> = {
@@ -11,28 +12,72 @@ const CATEGORY_BY_CLASS: Record<string, string> = {
   'one hand maces': 'weapon.onemace', 'two hand maces': 'weapon.twomace', flails: 'weapon.flail',
 };
 
-export const MIN_VALUE_FACTOR = 0.9;
+/**
+ * Níveis de relaxamento da busca de itens parecidos. Cada nível é UMA busca; passar ao próximo
+ * exige uma nova pressão do atalho (uma ação por tecla). Do mais exato ao mais amplo.
+ */
+export interface RelaxLevel {
+  name: string;
+  /** Valor mínimo = fator * valor do item. */
+  minFactor: number;
+  /** Fração dos mods que precisam estar presentes (grupo count). */
+  countFraction: number;
+  /** Quais mods entram: todos exceto fracos, só os principais, ou os N melhores. */
+  pool: 'all' | 'strong' | 'top';
+  /** Limite de mods no nível "top". */
+  top?: number;
+}
+
+export const LEVELS: RelaxLevel[] = [
+  { name: 'Parecido', minFactor: 0.85, countFraction: 0.6, pool: 'all' },
+  { name: 'Amplo', minFactor: 0.75, countFraction: 0.5, pool: 'all' },
+  { name: 'Só mods principais', minFactor: 0.7, countFraction: 0.5, pool: 'strong' },
+  { name: 'Base + 3 melhores mods', minFactor: 0.6, countFraction: 0.66, pool: 'top', top: 3 },
+];
+
+export function nextLevel(level: number): number {
+  return (level + 1) % LEVELS.length;
+}
 
 export interface BuiltQuery {
   body: unknown;
   /** Mods que viraram filtros. */
   used: string[];
-  /** Mods sem correspondência no catálogo de stats (ficam de fora da busca). */
+  /** Mods sem correspondência no catálogo de stats ou fora do nível (ficam de fora da busca). */
   skipped: string[];
+  level: number;
+  levelName: string;
+  /** Explicação curta do que o nível exige, para o overlay. */
+  levelDetail: string;
 }
 
 export type BuildResult = { ok: true; query: BuiltQuery } | { ok: false; message: string };
 
+/** Escolhe quais mods entram no nível, do mais importante ao menos. */
+function pick<T extends { text: string; tier?: number }>(mods: T[], lvl: RelaxLevel): T[] {
+  const ranked = byImportance(mods).filter((m) => modWeight(m) > 0); // fracos nunca entram
+  if (lvl.pool === 'all') return ranked;
+  const strong = ranked.filter((m) => modWeight(m) === 3);
+  if (lvl.pool === 'strong') return strong.length >= 2 ? strong : ranked.slice(0, Math.max(2, strong.length));
+  return ranked.slice(0, lvl.top ?? 3);
+}
+
 /**
- * Monta a busca "itens parecidos": mesmo tipo-base (ou categoria, para mágicos),
- * pelo menos ~60% dos mods explícitos, cada um com valor mínimo de 90% do rolado.
+ * Monta a busca "itens parecidos" no nível de relaxamento dado: mesmo tipo-base (ou categoria),
+ * mods ponderados por importância, valores mínimos folgados e grupo count com fração dos mods.
  */
-export function buildTradeQuery(gear: ParsedGear, catalog: StatCatalog): BuildResult {
+export function buildTradeQuery(gear: ParsedGear, catalog: StatCatalog, level = 0): BuildResult {
+  const lvl = LEVELS[Math.min(Math.max(level, 0), LEVELS.length - 1)];
+  const lvlIdx = LEVELS.indexOf(lvl);
   const filters: { id: string; value?: { min: number }; disabled: false }[] = [];
   const used: string[] = [];
   const skipped: string[] = [];
 
-  for (const mod of gear.mods.filter((m) => SEARCHABLE_SECTIONS.includes(m.section))) {
+  const searchable = gear.mods.filter((m) => SEARCHABLE_SECTIONS.includes(m.section));
+  const ranked = pick(searchable, lvl); // já em ordem de importância
+  const chosen = new Set(ranked);
+  for (const mod of searchable) if (!chosen.has(mod)) skipped.push(mod.text);
+  for (const mod of ranked) {
     const stat = catalog.match(mod);
     if (!stat) {
       skipped.push(mod.text);
@@ -42,23 +87,23 @@ export function buildTradeQuery(gear: ParsedGear, catalog: StatCatalog): BuildRe
     // Mods com 2+ valores variáveis ("Adds # to #") entram só como presença, sem valor mínimo.
     const vars = variableValues(mod.values, stat.text);
     if (vars.length === 1) {
-      const min = vars[0] * MIN_VALUE_FACTOR;
+      const min = vars[0] * lvl.minFactor;
       f.value = { min: Number.isInteger(vars[0]) ? Math.floor(min) : Math.floor(min * 10) / 10 };
     }
     filters.push(f);
     used.push(mod.text);
   }
+
   const waystone = /^waystones?$/i.test(gear.itemClass);
   // Waystones valem sobretudo pelo tier: a busca por tier funciona mesmo sem mods reconhecidos.
   if (!filters.length && !(waystone && gear.tier)) {
     return { ok: false, message: 'Nenhum mod do item foi reconhecido no trade.' };
   }
 
+  const countMin = Math.max(1, Math.ceil(filters.length * lvl.countFraction));
   const query: Record<string, any> = {
     status: { option: 'online' },
-    stats: filters.length
-      ? [{ type: 'count', filters, value: { min: Math.max(1, Math.ceil(filters.length * 0.6)) } }]
-      : [],
+    stats: filters.length ? [{ type: 'count', filters, value: { min: countMin } }] : [],
     filters: { misc_filters: { filters: { corrupted: { option: String(gear.corrupted) } } } },
   };
 
@@ -73,5 +118,15 @@ export function buildTradeQuery(gear: ParsedGear, catalog: StatCatalog): BuildRe
     if (!category) return { ok: false, message: `Classe "${gear.itemClass}" ainda não é suportada.` };
     query.filters.type_filters = { filters: { category: { option: category } } };
   }
-  return { ok: true, query: { body: { query, sort: { price: 'asc' } }, used, skipped } };
+  return {
+    ok: true,
+    query: {
+      body: { query, sort: { price: 'asc' } },
+      used,
+      skipped,
+      level: lvlIdx,
+      levelName: lvl.name,
+      levelDetail: `≥${countMin} de ${filters.length} mods, mín. ${Math.round(lvl.minFactor * 100)}%`,
+    },
+  };
 }

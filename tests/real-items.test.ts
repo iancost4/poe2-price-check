@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseGear } from '../src/core/gear';
-import { buildTradeQuery } from '../src/core/trade-query';
+import { buildTradeQuery, nextLevel } from '../src/core/trade-query';
+import { modWeight } from '../src/core/trade-weights';
 import { StatCatalog, variableValues, type StatEntry } from '../src/core/trade-stats';
 import * as r from './fixtures/real-items';
 
@@ -46,7 +47,7 @@ describe('itens reais (formato detalhado do Ctrl+C)', () => {
     expect(gear(r.amulet).mods.find((m) => m.text.includes('Regeneration'))!.values).toEqual([1.1]);
   });
 
-  it('amuleto: todos os explícitos casam e o implícito fica de fora', () => {
+  it('amuleto: fracos (accuracy, regen, atributos) e implícito ficam de fora', () => {
     const cat = catalogFor([
       ['implicit', '+# to Intelligence'],
       ['explicit', '+# to Accuracy Rating'], ['explicit', '+# to maximum Life'], ['explicit', '#% increased Evasion Rating'],
@@ -55,27 +56,32 @@ describe('itens reais (formato detalhado do Ctrl+C)', () => {
     ]);
     const res = buildTradeQuery(gear(r.amulet), cat);
     if (!res.ok) throw new Error(res.message);
-    expect(res.query.used).toHaveLength(6);
-    expect(res.query.skipped).toEqual([]);
+    // ordem de importância: peso (principais primeiro) e depois tier (1 é o melhor)
+    expect(res.query.used).toEqual([
+      '+3 to Level of all Spell Skills',
+      '+114(100-119) to maximum Life',
+      '23(20-24)% increased Critical Hit Chance',
+      '43(39-44)% increased Evasion Rating',
+    ]);
+    expect(res.query.skipped).toEqual(expect.arrayContaining(['+379(347-450) to Accuracy Rating', '1.1(1-2) Life Regeneration per second']));
     const group = (res.query.body as any).query.stats[0];
-    expect(group.value.min).toBe(4); // ceil(6 * 0.6)
-    expect(group.filters.find((f: any) => f.id === 'explicit.stat_2').value.min).toBe(102); // floor(114 * 0.9)
-    expect(group.filters.find((f: any) => f.id === 'explicit.stat_6').value.min).toBe(0.9); // 1.1 * 0.9 -> 0.9
+    expect(group.value.min).toBe(3); // ceil(4 * 0.6)
+    expect(group.filters.find((f: any) => f.id === 'explicit.stat_2').value.min).toBe(96); // floor(114 * 0.85)
     expect((res.query.body as any).query.type).toBe('Lapis Amulet');
   });
 
-  it('botas corrompidas: filtro corrupted=true; mods fractured/desecrated entram, "reduced" casa', () => {
+  it('botas corrompidas: filtro corrupted=true; desecrated entra, mod fraco fica de fora', () => {
     const cat = catalogFor([
       ['explicit', '#% increased Movement Speed'], ['desecrated', '+# to maximum Energy Shield'], ['explicit', '+# to maximum Life'],
       ['fractured', '#% reduced Chill Duration on you'], ['explicit', '+#% to Cold Resistance'], ['explicit', '+#% to Fire Resistance'],
     ]);
     const res = buildTradeQuery(gear(r.boots), cat);
     if (!res.ok) throw new Error(res.message);
-    expect(res.query.used).toHaveLength(6);
+    expect(res.query.used).toHaveLength(5); // "reduced Chill Duration on you" é fraco
+    expect(res.query.skipped).toContain('58(56-60)% reduced Chill Duration on you');
     expect((res.query.body as any).query.filters.misc_filters.filters.corrupted.option).toBe('true');
     const ids = (res.query.body as any).query.stats[0].filters.map((f: any) => f.id);
     expect(ids).toContain('desecrated.stat_1');
-    expect(ids).toContain('fractured.stat_3');
   });
 
   it('mod com número constante no texto do trade usa só o valor variável', () => {
@@ -84,7 +90,7 @@ describe('itens reais (formato detalhado do Ctrl+C)', () => {
     const cat = catalogFor([['desecrated', '#% chance for Spell Skills to fire 2 additional Projectiles']]);
     const res = buildTradeQuery(gear(r.staff), cat);
     if (!res.ok) throw new Error(res.message);
-    expect((res.query.body as any).query.stats[0].filters[0]).toMatchObject({ id: 'desecrated.stat_0', value: { min: 22 } }); // floor(25 * 0.9)
+    expect((res.query.body as any).query.stats[0].filters[0]).toMatchObject({ id: 'desecrated.stat_0', value: { min: 21 } }); // floor(25 * 0.85)
     expect((res.query.body as any).query.type).toBe('Chiming Staff');
   });
 
@@ -97,5 +103,70 @@ describe('itens reais (formato detalhado do Ctrl+C)', () => {
     const res = buildTradeQuery(gear(r.bodyArmour), cat);
     if (!res.ok) throw new Error(res.message);
     expect(res.query.used).toHaveLength(6); // a runa não entra
+  });
+});
+
+describe('busca em níveis de relaxamento (uma busca por tecla)', () => {
+  // Catálogo sintético com todos os mods do cajado real.
+  const cat = catalogFor([
+    ['explicit', '+# to Level of all Lightning Spell Skills'], ['explicit', 'Gain #% of Damage as Extra Lightning Damage'],
+    ['crafted', '#% more Spell Damage'], ['fractured', '+# to Intelligence'],
+    ['desecrated', '#% chance for Spell Skills to fire 2 additional Projectiles'],
+    ['crafted', 'Gain #% of Elemental Damage as Extra Cold Damage'], ['explicit', '#% increased Cast Speed'],
+  ]);
+  const build = (level: number) => {
+    const res = buildTradeQuery(gear(r.staff), cat, level);
+    if (!res.ok) throw new Error(res.message);
+    return res.query;
+  };
+  const group = (q: ReturnType<typeof build>) => (q.body as any).query.stats[0];
+
+  it('nível 1 (Parecido): sem atributos (fracos), mínimo 85%, count de 60%', () => {
+    const q = build(0);
+    expect(q.levelName).toBe('Parecido');
+    expect(q.used).toHaveLength(6); // Intelligence é fraco
+    expect(q.skipped).toContain('+27(25-27) to Intelligence');
+    expect(group(q).value.min).toBe(4); // ceil(6 * 0.6)
+    expect(group(q).filters.find((f: any) => f.id === 'explicit.stat_0')).toMatchObject({ value: { min: 4 } }); // floor(5 * 0.85)
+  });
+
+  it('níveis seguintes ficam cada vez mais folgados', () => {
+    const lv = [0, 1, 2, 3].map(build);
+    const mins = lv.map((q) => group(q).filters.find((f: any) => f.id === 'explicit.stat_1').value?.min);
+    // "Gain 60(55-60)% ... Extra Lightning" : 60 * fator
+    expect(mins).toEqual([51, 45, 42, 36]);
+    const counts = lv.map((q) => group(q).filters.length);
+    expect(counts[0]).toBeGreaterThanOrEqual(counts[1]);
+    expect(counts[3]).toBeLessThanOrEqual(3);
+    expect(lv.map((q) => q.level)).toEqual([0, 1, 2, 3]);
+  });
+
+  it('nível final usa os 3 melhores mods (peso, depois tier) e a base', () => {
+    const q = build(3);
+    expect(q.used).toHaveLength(3);
+    // tier 1 principais primeiro: Level de skills, Gain as Extra Lightning, projéteis (desecrated, tier 1)
+    expect(q.used[0]).toContain('Level of all Lightning');
+    expect((q.body as any).query.type).toBe('Chiming Staff');
+    expect(q.levelDetail).toMatch(/≥2 de 3 mods/);
+  });
+
+  it('o nível "principais" só usa mods de peso 3', () => {
+    const q = build(2);
+    expect(q.used.every((t) => modWeight({ text: t }) === 3)).toBe(true);
+  });
+
+  it('nextLevel dá a volta ao chegar no último nível', () => {
+    expect([0, 1, 2, 3].map(nextLevel)).toEqual([1, 2, 3, 0]);
+  });
+});
+
+describe('pesos de mods', () => {
+  it('classifica fraco, normal e principal', () => {
+    expect(modWeight({ text: '+379(347-450) to Accuracy Rating' })).toBe(0);
+    expect(modWeight({ text: '+27(25-27) to Intelligence' })).toBe(0);
+    expect(modWeight({ text: '1.1(1-2) Life Regeneration per second' })).toBe(0);
+    expect(modWeight({ text: '+114(100-119) to maximum Life' })).toBe(3);
+    expect(modWeight({ text: '35% increased Movement Speed' })).toBe(3);
+    expect(modWeight({ text: '43(39-44)% increased Evasion Rating' })).toBe(1);
   });
 });

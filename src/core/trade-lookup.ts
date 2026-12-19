@@ -58,11 +58,11 @@ export class GearPricer {
     return fresh;
   }
 
-  async price(gear: ParsedGear): Promise<OverlayView> {
+  async price(gear: ParsedGear, level = 0): Promise<OverlayView> {
     const fail = (footer: string): OverlayView => ({ kind: 'error', title: gear.name, subtitle: '', rows: [], footer });
     try {
       const catalog = await this.loadCatalog();
-      const built = buildTradeQuery(gear, catalog);
+      const built = buildTradeQuery(gear, catalog, level);
       if (!built.ok) {
         this.onDebug?.({ gear, catalogSize: catalog.size, used: [], skipped: gear.mods.map((m) => m.text), error: built.message });
         return fail(`${built.message} (${gear.mods.length} linhas lidas, catálogo com ${catalog.size} stats)`);
@@ -75,7 +75,7 @@ export class GearPricer {
         return name && conv ? conv.toDivine(amount, name) : undefined;
       };
       const summary = summarize(res.listings, res.total, toDivine, conv?.exaltedPerDivine);
-      return tradeView(gear, summary, built.query.used.length, built.query.skipped.length);
+      return tradeView(gear, summary, built.query);
     } catch (err) {
       if (err instanceof TradeRateLimitError) return fail(err.message);
       return fail(`Falha no trade: ${err instanceof Error ? err.message : String(err)}`);

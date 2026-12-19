@@ -6,6 +6,7 @@ import { buildView } from '../core/format';
 import { NinjaPrices, type DiskStore } from '../core/ninja';
 import { parseGear } from '../core/gear';
 import { parseItem } from '../core/parser';
+import { nextLevel } from '../core/trade-query';
 import { RateLimiter, TradeClient, type Http } from '../core/trade-client';
 import { GearPricer } from '../core/trade-lookup';
 import type { OverlayView } from '../core/types';
@@ -23,6 +24,9 @@ let tray: Tray | null = null;
 let hideTimer: NodeJS.Timeout | undefined;
 let busy = false;
 let lastRawText = '';
+// Relaxamento da busca: apertar o atalho de novo sobre o MESMO item avança um nível (1 busca por tecla).
+let relax = { key: '', level: 0, at: 0 };
+const RELAX_WINDOW_MS = 120_000;
 
 function diskStore(dir: string): DiskStore {
   mkdirSync(dir, { recursive: true });
@@ -188,7 +192,10 @@ app.whenReady().then(() => {
         const gear = parseGear(text);
         if (gear.ok) {
           showView(errorView(gear.gear.name, 'Consultando o trade oficial…'), 15);
-          showView(await gearPricer.price(gear.gear), config.overlaySeconds);
+          const sameItem = relax.key === text && Date.now() - relax.at < RELAX_WINDOW_MS;
+          const level = sameItem ? nextLevel(relax.level) : 0;
+          relax = { key: text, level, at: Date.now() };
+          showView(await gearPricer.price(gear.gear, level), config.overlaySeconds);
           return;
         }
       }
