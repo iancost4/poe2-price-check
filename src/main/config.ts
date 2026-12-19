@@ -10,6 +10,8 @@ export interface AppConfig {
   cacheTtlMinutes: number;
   /** Quanto tempo o overlay fica visível, em segundos. */
   overlaySeconds: number;
+  /** v2: consultar o trade oficial para itens raros/mágicos. */
+  tradeEnabled: boolean;
 }
 
 export const DEFAULT_CONFIG: AppConfig = {
@@ -17,6 +19,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   league: 'Conquerors of Wraeclast',
   cacheTtlMinutes: 15,
   overlaySeconds: 8,
+  tradeEnabled: true,
 };
 
 export function loadConfig(path: string): AppConfig {

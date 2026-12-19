@@ -15,7 +15,7 @@ Respeita as regras da GGG para ferramentas de terceiros: **não lê a memória d
 no processo e executa **uma ação por pressão de tecla** (um atalho → um `Ctrl+C` → uma consulta).
 Pressões repetidas enquanto uma consulta está em andamento são ignoradas.
 
-## O que a v1 suporta
+## O que a v1 suporta (poe.ninja)
 
 | Tipo | Fonte na poe.ninja | Observações |
 | --- | --- | --- |
@@ -23,7 +23,24 @@ Pressões repetidas enquanto uma consulta está em andamento são ignoradas.
 | Únicos (armas, armaduras, acessórios, frascos, joias, tablets) | `stash` | Escolhe a variante pelo tipo-base; mostra nº de anúncios |
 | Gemas Lineage (support) | `exchange` | Gemas de habilidade comuns **não** têm preço na poe.ninja PoE2 |
 
-**Fora do escopo da v1:** itens raros, mágicos e normais (o app avisa que não são suportados).
+## v2: itens raros e mágicos (trade oficial)
+
+Para itens **raros, mágicos e normais** o app lê os mods do texto copiado, procura **itens parecidos** na
+[API de trade oficial](https://www.pathofexile.com/trade2) (liga configurada) e mostra **menor / mediana / maior**
+preço entre os 10 anúncios mais baratos, em Divine e Exalted (conversão pelos preços da poe.ninja).
+
+Como a busca é montada:
+
+- mesmo tipo-base (raros) ou mesma categoria (mágicos, que não trazem o tipo-base em linha própria);
+- só mods **explícitos**; cada um com valor mínimo de 90% do valor do seu item;
+- o anúncio precisa ter pelo menos ~60% desses mods (grupo `count`);
+- mods que o trade não reconhece são ignorados e o overlay informa quantos foram usados/ignorados;
+- mods com dois números (ex.: "Adds 5 to 9 Physical Damage") entram só como "presença", sem valor mínimo.
+
+Regras e limites: **uma pressão de tecla = uma busca** (1 `POST` de busca + 1 `GET` de fetch). As requisições
+são enfileiradas, espaçadas (≥ 1,1 s), respeitam os cabeçalhos `X-Rate-Limit-*` (sempre sobra 1 de margem) e o
+`Retry-After` de erros 429. Buscas idênticas ficam em cache por 5 minutos e o catálogo de stats por 24 h.
+Para desligar a v2, use `"tradeEnabled": false` no `config.json`.
 
 ## Instalação no Windows
 
@@ -60,29 +77,31 @@ Na primeira execução é criado o arquivo `config.json` em `%APPDATA%\poe2-pric
   "hotkey": "CommandOrControl+D",
   "league": "Conquerors of Wraeclast",
   "cacheTtlMinutes": 15,
-  "overlaySeconds": 8
+  "overlaySeconds": 8,
+  "tradeEnabled": true
 }
 ```
 
 - `hotkey`: qualquer [Accelerator do Electron](https://www.electronjs.org/docs/latest/api/accelerator), ex.: `Alt+Q`.
 - `league`: nome **exato** da liga na poe.ninja.
+- `tradeEnabled`: liga/desliga a consulta ao trade oficial para raros/mágicos (v2).
 - `cacheTtlMinutes`: por quanto tempo os preços ficam em cache (memória + disco). Se a rede cair, o app usa o cache antigo e avisa.
 
 ## Desenvolvimento
 
 ```bash
 npm install
-npm test          # parser, captura de clipboard, lookup/cache da poe.ninja e formatação
+npm test          # parser, captura de clipboard, poe.ninja (cache), formatação e trade (v2)
 npm run typecheck
 npm run build
 ```
 
-Os testes do lookup usam respostas **reais da poe.ninja gravadas** em `tests/fixtures/ninja/` — não dependem de rede.
+Os testes da poe.ninja usam respostas **reais gravadas** em `tests/fixtures/ninja/`; os do trade usam fixtures **escritas à mão** em `tests/fixtures/trade/` (a API de trade não respondeu ao ambiente de desenvolvimento). Nenhum teste usa a rede.
 Os testes rodam em qualquer sistema; só o envio de teclas (`src/main/keyboard.ts`) é exclusivo do Windows.
 
 Estrutura:
 
-- `src/core/` — lógica pura e testável: `parser.ts`, `ninja.ts` (API + cache), `capture.ts`, `format.ts`.
+- `src/core/` — lógica pura e testável: `parser.ts`, `ninja.ts` (API + cache), `capture.ts`, `format.ts`; v2: `gear.ts`, `trade-*.ts`.
 - `src/main/` — Electron: atalho global, janela do overlay, bandeja, envio do `Ctrl+C`.
 - `src/renderer/` — interface do overlay.
 
