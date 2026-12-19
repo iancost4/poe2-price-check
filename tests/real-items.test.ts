@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseGear } from '../src/core/gear';
-import { buildTradeQuery, nextLevel } from '../src/core/trade-query';
+import { buildTradeQuery, confidenceFor, LEVELS } from '../src/core/trade-query';
 import { modWeight } from '../src/core/trade-weights';
 import { StatCatalog, variableValues, type StatEntry } from '../src/core/trade-stats';
 import * as r from './fixtures/real-items';
@@ -102,11 +102,12 @@ describe('itens reais (formato detalhado do Ctrl+C)', () => {
     ]);
     const res = buildTradeQuery(gear(r.bodyArmour), cat);
     if (!res.ok) throw new Error(res.message);
-    expect(res.query.used).toHaveLength(6); // a runa não entra
+    expect(res.query.used).toHaveLength(5); // runa e mod crafted não entram
+    expect(res.query.used).not.toContain('77(68-79)% increased Energy Shield');
   });
 });
 
-describe('busca em níveis de relaxamento (uma busca por tecla)', () => {
+describe('níveis de relaxamento da busca', () => {
   // Catálogo sintético com todos os mods do cajado real.
   const cat = catalogFor([
     ['explicit', '+# to Level of all Lightning Spell Skills'], ['explicit', 'Gain #% of Damage as Extra Lightning Damage'],
@@ -121,42 +122,61 @@ describe('busca em níveis de relaxamento (uma busca por tecla)', () => {
   };
   const group = (q: ReturnType<typeof build>) => (q.body as any).query.stats[0];
 
-  it('nível 1 (Parecido): sem atributos (fracos), mínimo 85%, count de 60%', () => {
+  it('cajado do Ian: só os 3 mods que importam; crafted, Intelligence e cast speed ficam de fora', () => {
     const q = build(0);
     expect(q.levelName).toBe('Parecido');
-    expect(q.used).toHaveLength(6); // Intelligence é fraco
-    expect(q.skipped).toContain('+27(25-27) to Intelligence');
-    expect(group(q).value.min).toBe(4); // ceil(6 * 0.6)
+    expect(q.used).toEqual([
+      '+5 to Level of all Lightning Spell Skills',
+      'Gain 60(55-60)% of Damage as Extra Lightning Damage',
+      '25(25-35)% chance for Spell Skills to fire 2 additional Projectiles',
+    ]);
+    expect(q.skipped).toEqual(['+27(25-27) to Intelligence']); // fraco
+    // mods crafted (inclusive o Cast Speed do mesmo bloco) nunca entram
+    expect(q.used.some((t) => /Spell Damage|Cold Damage|Cast Speed/.test(t))).toBe(false);
+    expect(group(q).value.min).toBe(2); // ceil(3 * 0.6)
     expect(group(q).filters.find((f: any) => f.id === 'explicit.stat_0')).toMatchObject({ value: { min: 4 } }); // floor(5 * 0.85)
   });
 
-  it('níveis seguintes ficam cada vez mais folgados', () => {
-    const lv = [0, 1, 2, 3].map(build);
-    const mins = lv.map((q) => group(q).filters.find((f: any) => f.id === 'explicit.stat_1').value?.min);
-    // "Gain 60(55-60)% ... Extra Lightning" : 60 * fator
-    expect(mins).toEqual([51, 45, 42, 36]);
-    const counts = lv.map((q) => group(q).filters.length);
-    expect(counts[0]).toBeGreaterThanOrEqual(counts[1]);
-    expect(counts[3]).toBeLessThanOrEqual(3);
-    expect(lv.map((q) => q.level)).toEqual([0, 1, 2, 3]);
+  it('cast speed pesa menos que os mods principais e crafted nunca entra', () => {
+    expect(modWeight({ text: '43(39-47)% increased Cast Speed' })).toBe(1);
+    expect(modWeight({ text: '35% increased Attack Speed' })).toBe(3);
   });
 
-  it('nível final usa os 3 melhores mods (peso, depois tier) e a base', () => {
-    const q = build(3);
-    expect(q.used).toHaveLength(3);
-    // tier 1 principais primeiro: Level de skills, Gain as Extra Lightning, projéteis (desecrated, tier 1)
-    expect(q.used[0]).toContain('Level of all Lightning');
+  it('níveis seguintes ficam cada vez mais folgados', () => {
+    expect(LEVELS).toHaveLength(6);
+    const lv = [0, 1, 2, 3, 4, 5].map(build);
+    const mins = lv.slice(0, 4).map((q) => group(q).filters.find((f: any) => f.id === 'explicit.stat_1').value?.min);
+    expect(mins).toEqual([51, 45, 42, 36]); // 60 * (0.85, 0.75, 0.7, 0.6)
+    expect(lv.map((q) => q.level)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(lv.map((q) => q.confidence)).toEqual(['alta', 'média', 'média', 'baixa', 'baixa', 'baixa']);
+  });
+
+  it('último nível é a estimativa: base + 1 melhor mod', () => {
+    const q = build(4);
+    expect(q.used).toEqual(['+5 to Level of all Lightning Spell Skills']);
+    expect(q.levelName).toMatch(/^Estimativa/);
+    expect(q.levelDetail).toMatch(/≥1 de 1 mods/);
     expect((q.body as any).query.type).toBe('Chiming Staff');
-    expect(q.levelDetail).toMatch(/≥2 de 3 mods/);
+  });
+
+  it('último nível é o piso: só o tipo-base, sem filtro de mods', () => {
+    const q = build(5);
+    expect(q.used).toEqual([]);
+    expect((q.body as any).query.stats).toEqual([]);
+    expect((q.body as any).query.type).toBe('Chiming Staff');
+    expect(q.levelDetail).toBe('sem filtro de mods');
+    expect(q.note).toMatch(/piso/);
   });
 
   it('o nível "principais" só usa mods de peso 3', () => {
-    const q = build(2);
-    expect(q.used.every((t) => modWeight({ text: t }) === 3)).toBe(true);
+    expect(build(2).used.every((t) => modWeight({ text: t }) === 3)).toBe(true);
   });
 
-  it('nextLevel dá a volta ao chegar no último nível', () => {
-    expect([0, 1, 2, 3].map(nextLevel)).toEqual([1, 2, 3, 0]);
+  it('confiança cai um passo quando há menos de 3 anúncios', () => {
+    expect(confidenceFor(0, 10)).toBe('alta');
+    expect(confidenceFor(0, 2)).toBe('média');
+    expect(confidenceFor(1, 1)).toBe('baixa');
+    expect(confidenceFor(3, 20)).toBe('baixa');
   });
 });
 

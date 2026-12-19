@@ -12,7 +12,8 @@ Passe o mouse sobre um item no jogo, aperte o atalho e uma janelinha sempre-no-t
 4. O overlay mostra o resultado e some sozinho depois de alguns segundos.
 
 Respeita as regras da GGG para ferramentas de terceiros: **não lê a memória do jogo**, não injeta nada
-no processo e executa **uma ação por pressão de tecla** (um atalho → um `Ctrl+C` → uma consulta).
+no processo e envia **um único `Ctrl+C` por pressão de tecla**. Na v2, para itens raros/mágicos, essa mesma pressão pode
+disparar até 6 buscas em série no trade oficial (cascata automática, com limite e pausa — veja "Regras e limites do trade").
 Pressões repetidas enquanto uma consulta está em andamento são ignoradas.
 
 ## O que a v1 suporta (poe.ninja)
@@ -34,27 +35,36 @@ Como a busca é montada:
 - mesmo tipo-base (raros) ou mesma categoria (mágicos, que não trazem o tipo-base em linha própria);
 - **Waystones**: categoria de waystone + o mesmo tier (mods entram quando reconhecidos);
 - os mods são **ponderados**: os principais (vida, ES, resistências, velocidade de movimento, Spirit, +nível de skills,
-  dano de feitiço, "gain as extra", velocidade de cast/ataque, crítico...) pesam mais; os fracos (atributos, accuracy,
-  regeneração, "on you"...) ficam de fora; fractured/desecrated/crafted entram, implícitos e runas não;
+  dano de feitiço, "gain as extra", velocidade de ataque, crítico, projéteis extras...) pesam mais; velocidade de
+  conjuração pesa menos; os fracos (atributos, accuracy, regeneração, "on you"...) ficam de fora; mods **crafted** também
+  ficam de fora; fractured/desecrated entram; implícitos e runas não;
 - grupo `count` do trade: o anúncio precisa ter uma fração dos mods, cada um com valor mínimo folgado;
 - mods que o trade não reconhece são ignorados.
 
-**Níveis de relaxamento — aperte o atalho de novo sobre o mesmo item** para ir ao próximo nível
-(cada pressão = uma busca; nada de buscas em cascata automáticas):
+**Cascata automática:** uma pressão do atalho percorre os níveis abaixo, do mais exato ao mais amplo, **até achar
+anúncios** — o overlay mostra o nível em andamento e, no fim, em qual nível o preço foi achado.
 
-| Nível | Mods usados | Valor mínimo | Presentes |
-| --- | --- | --- | --- |
-| 1 · Parecido | todos, menos os fracos | 85% | 60% |
-| 2 · Amplo | todos, menos os fracos | 75% | 50% |
-| 3 · Só mods principais | apenas os principais | 70% | 50% |
-| 4 · Base + 3 melhores mods | os 3 melhores (peso e tier) | 60% | 2 de 3 |
+| Nível | Mods usados | Valor mínimo | Presentes | Confiança |
+| --- | --- | --- | --- | --- |
+| 1 · Parecido | todos, menos os fracos | 85% | 60% | alta |
+| 2 · Amplo | todos, menos os fracos | 75% | 50% | média |
+| 3 · Só mods principais | apenas os principais | 70% | 50% | média |
+| 4 · Base + 3 melhores mods | os 3 melhores (peso e tier) | 60% | 2 de 3 | baixa |
+| 5 · Estimativa | só o melhor mod | 50% | 1 de 1 | baixa · estimativa |
+| 6 · Piso | nenhum (só o tipo-base) | — | — | baixa · só o piso da base |
 
-O overlay mostra o nível usado e avisa quando não há anúncios. Depois do nível 4, a próxima pressão volta ao nível 1
-(o item é considerado o mesmo por 2 minutos).
+A **confiança** aparece junto do preço; com menos de 3 anúncios ela cai um passo. O nível 6 mostra só o preço mais baixo
+da base, ignorando os mods — é um piso, não uma avaliação do item. Se nem ele achar anúncios, o overlay diz que não há
+preço (o app não inventa valor).
 
-Regras e limites: **uma pressão de tecla = uma busca** (1 `POST` de busca + 1 `GET` de fetch). As requisições
-são enfileiradas, espaçadas (≥ 1,1 s), respeitam os cabeçalhos `X-Rate-Limit-*` (sempre sobra 1 de margem) e o
-`Retry-After` de erros 429. Buscas idênticas ficam em cache por 5 minutos e o catálogo de stats por 24 h.
+Regras e limites do trade: as buscas da cascata são feitas **em série**, espaçadas (≥ 1,1 s), respeitam os
+cabeçalhos `X-Rate-Limit-*` (sempre sobra 1 de margem) e o `Retry-After` de erros 429. **Se o limite estiver perto
+(espera > 4 s), a cascata para** e o overlay diz em quanto tempo tentar de novo. Níveis que gerariam a mesma busca do
+anterior são pulados. No máximo 6 buscas (+1 consulta dos anúncios) por pressão de tecla.
+
+**Cache local** (memória + disco, em `%APPDATA%\poe2-price-check\cache\trade-searches.json`): buscas idênticas não
+são refeitas por `tradeCacheMinutes` (padrão 10 min), mesmo depois de reiniciar o app — apertar o atalho de novo no mesmo
+item é instantâneo e não gasta limite. O catálogo de stats do trade fica em cache por 24 h.
 Para desligar a v2, use `"tradeEnabled": false` no `config.json`.
 
 ## Instalação no Windows
@@ -93,12 +103,14 @@ Na primeira execução é criado o arquivo `config.json` em `%APPDATA%\poe2-pric
   "league": "Conquerors of Wraeclast",
   "cacheTtlMinutes": 15,
   "overlaySeconds": 8,
-  "tradeEnabled": true
+  "tradeEnabled": true,
+  "tradeCacheMinutes": 10
 }
 ```
 
 - `hotkey`: qualquer [Accelerator do Electron](https://www.electronjs.org/docs/latest/api/accelerator), ex.: `Alt+Q`.
 - `league`: nome **exato** da liga na poe.ninja.
+- `tradeCacheMinutes`: validade do cache local das buscas do trade.
 - `tradeEnabled`: liga/desliga a consulta ao trade oficial para raros/mágicos (v2).
 - `cacheTtlMinutes`: por quanto tempo os preços ficam em cache (memória + disco). Se a rede cair, o app usa o cache antigo e avisa.
 

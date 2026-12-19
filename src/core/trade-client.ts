@@ -62,6 +62,11 @@ export class RateLimiter {
     return p;
   }
 
+  /** Quanto tempo ainda falta (ms) para o bloqueio por limite de requisições acabar. */
+  blockedForMs(): number {
+    return Math.max(0, this.blockedUntil - this.now());
+  }
+
   /** Atualiza o bloqueio a partir dos cabeçalhos de uma resposta. */
   update(headers: Record<string, string>, status: number): void {
     const t = this.now();
@@ -92,14 +97,23 @@ export interface TradeSearchResult {
   listings: TradeListing[];
 }
 
+export interface SearchStore {
+  load(): Record<string, { at: number; value: TradeSearchResult }>;
+  save(entries: Record<string, { at: number; value: TradeSearchResult }>): void;
+}
+
 export interface TradeClientOptions {
   http: Http;
   league: string;
   limiter: RateLimiter;
   now?: () => number;
-  /** Cache de buscas idênticas (ms). */
+  /** Validade do cache de buscas idênticas (ms). Padrão: 10 min. */
   cacheMs?: number;
+  /** Persistência opcional do cache (disco). */
+  store?: SearchStore;
 }
+
+const MAX_CACHED = 100;
 
 const BASE = 'https://www.pathofexile.com/api/trade2';
 const MAX_FETCH = 10;
@@ -110,6 +124,24 @@ export class TradeClient {
 
   constructor(private readonly o: TradeClientOptions) {
     this.now = o.now ?? Date.now;
+    for (const [k, v] of Object.entries(o.store?.load() ?? {})) this.cache.set(k, v);
+  }
+
+  private get ttl(): number {
+    return this.o.cacheMs ?? 600_000;
+  }
+
+  /** Espera (ms) até o limite de requisições do trade liberar; 0 se livre. */
+  blockedForMs(): number {
+    return this.o.limiter.blockedForMs();
+  }
+
+  private remember(key: string, value: TradeSearchResult): void {
+    const t = this.now();
+    this.cache.set(key, { at: t, value });
+    for (const [k, v] of this.cache) if (t - v.at >= this.ttl) this.cache.delete(k);
+    while (this.cache.size > MAX_CACHED) this.cache.delete(this.cache.keys().next().value as string);
+    this.o.store?.save(Object.fromEntries(this.cache));
   }
 
   private async call(req: HttpRequest): Promise<unknown> {
@@ -130,8 +162,9 @@ export class TradeClient {
   /** UMA busca (POST) + UM fetch (GET, até 10 anúncios, os mais baratos). */
   async search(body: unknown): Promise<TradeSearchResult> {
     const key = JSON.stringify(body);
-    const hit = this.cache.get(key);
-    if (hit && this.now() - hit.at < (this.o.cacheMs ?? 300_000)) return hit.value;
+    const cacheKey = `${this.o.league}|${key}`;
+    const hit = this.cache.get(cacheKey);
+    if (hit && this.now() - hit.at < this.ttl) return hit.value;
 
     const found = (await this.call({
       method: 'POST',
@@ -153,7 +186,7 @@ export class TradeClient {
         .map((r) => ({ price: { amount: r.listing.price.amount, currency: r.listing.price.currency }, account: r.listing.account?.name }));
     }
     const value = { searchId: found.id ?? '', total: found.total ?? listings.length, listings };
-    this.cache.set(key, { at: this.now(), value });
+    this.remember(cacheKey, value);
     return value;
   }
 }

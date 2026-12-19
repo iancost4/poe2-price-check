@@ -1,7 +1,7 @@
 import type { ParsedGear } from './gear';
 import type { NinjaPrices } from './ninja';
-import { buildTradeQuery } from './trade-query';
-import { summarize, tradeView, TRADE_CURRENCY_NAMES } from './trade-price';
+import { buildTradeQuery, LEVELS, type BuiltQuery } from './trade-query';
+import { progressView, summarize, tradeView, TRADE_CURRENCY_NAMES } from './trade-price';
 import { TradeRateLimitError, type TradeClient } from './trade-client';
 import { StatCatalog } from './trade-stats';
 import type { OverlayView } from './types';
@@ -20,6 +20,8 @@ export interface CatalogStore {
 }
 
 const CATALOG_TTL_MS = 24 * 3600_000;
+/** Se o limite do trade exigir espera maior que isto, a cascata para em vez de esperar. */
+const MAX_WAIT_MS = 4_000;
 
 /** Orquestra v2: catálogo de stats -> query -> 1 busca no trade -> preço em Divine/Exalted. */
 export class GearPricer {
@@ -58,24 +60,53 @@ export class GearPricer {
     return fresh;
   }
 
-  async price(gear: ParsedGear, level = 0): Promise<OverlayView> {
+  /**
+   * Cascata automática: uma pressão do atalho percorre os níveis, do mais exato ao mais amplo, até
+   * achar anúncios. Cuidados com o limite do trade: buscas em série (o limitador espaça cada
+   * requisição), buscas idênticas vêm do cache, níveis que gerariam a mesma busca são pulados
+   * e a cascata PARA se o limite estiver perto (espera maior que MAX_WAIT_MS).
+   */
+  async price(gear: ParsedGear, onProgress?: (v: OverlayView) => void): Promise<OverlayView> {
     const fail = (footer: string): OverlayView => ({ kind: 'error', title: gear.name, subtitle: '', rows: [], footer });
     try {
       const catalog = await this.loadCatalog();
-      const built = buildTradeQuery(gear, catalog, level);
-      if (!built.ok) {
-        this.onDebug?.({ gear, catalogSize: catalog.size, used: [], skipped: gear.mods.map((m) => m.text), error: built.message });
-        return fail(`${built.message} (${gear.mods.length} linhas lidas, catálogo com ${catalog.size} stats)`);
-      }
-      this.onDebug?.({ gear, catalogSize: catalog.size, used: built.query.used, skipped: built.query.skipped });
-      const res = await this.trade.search(built.query.body);
       const conv = await this.ninja.currencyConverter();
       const toDivine = (amount: number, id: string) => {
         const name = TRADE_CURRENCY_NAMES[id];
         return name && conv ? conv.toDivine(amount, name) : undefined;
       };
-      const summary = summarize(res.listings, res.total, toDivine, conv?.exaltedPerDivine);
-      return tradeView(gear, summary, built.query);
+
+      let tried = 0;
+      let previousBody = '';
+      let last: BuiltQuery | undefined;
+      for (let level = 0; level < LEVELS.length; level++) {
+        const built = buildTradeQuery(gear, catalog, level);
+        if (!built.ok) {
+          if (level === 0) {
+            this.onDebug?.({ gear, catalogSize: catalog.size, used: [], skipped: gear.mods.map((m) => m.text), error: built.message });
+            return fail(`${built.message} (${gear.mods.length} linhas lidas, catálogo com ${catalog.size} stats)`);
+          }
+          continue;
+        }
+        const body = JSON.stringify(built.query.body);
+        if (body === previousBody) continue; // este nível geraria a mesma busca do anterior
+        previousBody = body;
+        last = built.query;
+        if (level === 0) this.onDebug?.({ gear, catalogSize: catalog.size, used: built.query.used, skipped: built.query.skipped });
+
+        const wait = this.trade.blockedForMs();
+        if (wait > MAX_WAIT_MS) {
+          return fail(
+            `Limite do trade próximo: parei no nível ${level}/${LEVELS.length} sem anúncios. Tente de novo em ${Math.ceil(wait / 1000)}s.`,
+          );
+        }
+        onProgress?.(progressView(gear, built.query));
+        tried++;
+        const res = await this.trade.search(built.query.body);
+        const summary = summarize(res.listings, res.total, toDivine, conv?.exaltedPerDivine);
+        if (summary) return tradeView(gear, summary, built.query, tried);
+      }
+      return tradeView(gear, null, last!, tried);
     } catch (err) {
       if (err instanceof TradeRateLimitError) return fail(err.message);
       return fail(`Falha no trade: ${err instanceof Error ? err.message : String(err)}`);

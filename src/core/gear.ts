@@ -3,7 +3,8 @@
 export type ModSection = 'explicit' | 'implicit' | 'rune' | 'enchant' | 'desecrated' | 'fractured' | 'crafted';
 
 /** Seções cujos mods contam como "stats do item" na busca de itens parecidos. */
-export const SEARCHABLE_SECTIONS: ModSection[] = ['explicit', 'desecrated', 'fractured', 'crafted'];
+/** Mods crafted ficam de fora: são escolha de quem criou o item, não valorizam a busca. */
+export const SEARCHABLE_SECTIONS: ModSection[] = ['explicit', 'desecrated', 'fractured'];
 
 export interface ParsedMod {
   /** Linha original sem o sufixo "(implicit)" etc. */
